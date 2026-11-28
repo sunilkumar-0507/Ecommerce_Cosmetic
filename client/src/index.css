@@ -1,0 +1,28 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+  body { @apply bg-ivory font-sans text-charcoal; font-feature-settings: 'ss01'; }
+  h1, h2, h3 { font-optical-sizing: auto; }
+  ::selection { @apply bg-sage-soft text-forest; }
+  summary::-webkit-details-marker { display: none; }
+  :focus-visible { outline: 2px solid rgb(31 58 46 / 0.45); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+  }
+}
+
+@layer components {
+  /* Typography for sanitised rich text (product descriptions, policy pages). */
+  .prose-q { @apply text-[15px] leading-relaxed text-charcoal/85; }
+  .prose-q p { @apply mb-4; }
+  .prose-q h2 { @apply mb-3 mt-8 font-serif text-2xl text-forest; }
+  .prose-q h3 { @apply mb-2 mt-6 font-serif text-xl text-forest; }
+  .prose-q ul { @apply mb-4 list-disc space-y-1.5 pl-5; }
+  .prose-q ol { @apply mb-4 list-decimal space-y-1.5 pl-5; }
+  .prose-q a { @apply font-semibold text-forest underline underline-offset-2; }
+  .prose-q strong { @apply font-semibold text-forest; }
+  .prose-q blockquote { @apply border-l-2 border-sage pl-4 italic; }
+}
