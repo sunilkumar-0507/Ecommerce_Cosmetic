@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { adminApi, type AdminProduct, type AttributeOption } from '../api';
 import { ApiError } from '../../api/client';
 import { useAsync } from '../../lib/useAsync';
@@ -31,11 +31,15 @@ interface F {
   status: 'draft' | 'published' | 'archived'; is_featured: boolean; is_bestseller: boolean; is_new_arrival: boolean; ingredients: string; usage_instructions: string;
   routine_step: string; routine_time: string; images: { url: string; alt: string }[]; variants: VariantF[]; attribute_option_ids: number[]; related: { id: number; name: string }[];
   seo_title: string; seo_description: string; canonical_url: string; og_image_url: string;
+  tagline: string; badge: string; is_combo: boolean; combo_items: ComboItemF[]; ingredient_ids: number[]; key_benefits: string; suitable_for: string; faqs: { q: string; a: string }[];
 }
+interface ComboItemF { id: number; name: string; quantity: number; price: number }
+const BADGE_OPTIONS = ['TRENDING', 'NEW', 'NEW LAUNCH', 'BEST SELLER', 'MOST LOVED', 'POPULAR', 'LIMITED STOCK'];
 const BLANK: F = {
   name: '', slug: '', sku: '', short_description: '', description_html: '', category_id: '', care_category: 'skincare', regular_price: '', sale_price: '', sale_starts_at: '', sale_ends_at: '',
   stock_quantity: '0', low_stock_threshold: '', size_label: '', status: 'draft', is_featured: false, is_bestseller: false, is_new_arrival: false, ingredients: '', usage_instructions: '',
   routine_step: '', routine_time: '', images: [], variants: [], attribute_option_ids: [], related: [], seo_title: '', seo_description: '', canonical_url: '', og_image_url: '',
+  tagline: '', badge: '', is_combo: false, combo_items: [], ingredient_ids: [], key_benefits: '', suitable_for: '', faqs: [],
 };
 
 function fromProduct(p: AdminProduct): F {
@@ -48,6 +52,8 @@ function fromProduct(p: AdminProduct): F {
     variants: p.variants.map((v) => ({ id: v.id, name: v.name, sku: v.sku, regular_price: rupees(v.regular_price_paise), sale_price: rupees(v.sale_price_paise ?? null), stock_quantity: String(v.stock_quantity), existingStock: v.stock_quantity, is_active: !!v.is_active })),
     attribute_option_ids: p.attribute_option_ids, related: p.related.map((r) => ({ id: r.id, name: r.name })),
     seo_title: p.seo_title || '', seo_description: p.seo_description || '', canonical_url: p.canonical_url || '', og_image_url: p.og_image_url || '',
+    tagline: p.tagline || '', badge: p.badge || '', is_combo: !!p.is_combo, ingredient_ids: p.ingredient_ids || [], key_benefits: p.key_benefits || '', suitable_for: p.suitable_for || '', faqs: p.faqs || [],
+    combo_items: (p.combo_items || []).map((c) => ({ id: c.product_id, name: c.name, quantity: c.quantity, price: c.sale_price_paise ?? c.regular_price_paise })),
   };
 }
 
@@ -76,6 +82,8 @@ export function validateProduct(f: F): Record<string, string> {
   });
   if (f.status === 'published' && f.variants.length && !f.variants.some((v) => v.is_active)) e.variants = 'At least one size must be active';
   if (f.canonical_url && !/^https?:\/\//.test(f.canonical_url)) e.canonical_url = 'Use a full URL starting with https://';
+  if (f.is_combo && f.status === 'published' && f.combo_items.length < 2) e.combo_items = 'Add at least two products to the combo';
+  f.faqs.forEach((q, i) => { if (!q.q.trim() || !q.a.trim()) e[`faqs.${i}`] = 'Enter both a question and an answer'; });
   return e;
 }
 
@@ -92,10 +100,12 @@ function toPayload(f: F) {
     is_featured: f.is_featured, is_bestseller: f.is_bestseller, is_new_arrival: f.is_new_arrival, ingredients: f.ingredients, usage_instructions: f.usage_instructions,
     routine_step: f.routine_step || null, routine_time: f.routine_time || null, images: f.images, variants, attribute_option_ids: f.attribute_option_ids,
     related_product_ids: f.related.map((r) => r.id), seo_title: f.seo_title, seo_description: f.seo_description, canonical_url: f.canonical_url, og_image_url: f.og_image_url,
+    tagline: f.tagline, badge: f.badge, is_combo: f.is_combo, combo_items: f.is_combo ? f.combo_items.map((c) => ({ product_id: c.id, quantity: c.quantity })) : [],
+    ingredient_ids: f.ingredient_ids, key_benefits: f.key_benefits, suitable_for: f.suitable_for, faqs: f.faqs.map((q) => ({ q: q.q.trim(), a: q.a.trim() })),
   };
 }
 
-const SECTIONS = [['basics', 'Basics'], ['media', 'Images'], ['pricing', 'Pricing'], ['inventory', 'Inventory & sizes'], ['attributes', 'Attributes'], ['details', 'Ingredients & usage'], ['merch', 'Merchandising'], ['seo', 'SEO']] as const;
+const SECTIONS = [['basics', 'Basics'], ['storefront', 'Storefront display'], ['combo', 'Combo contents'], ['media', 'Images'], ['pricing', 'Pricing'], ['inventory', 'Inventory & sizes'], ['attributes', 'Attributes'], ['details', 'Ingredients & usage'], ['merch', 'Merchandising'], ['seo', 'SEO']] as const;
 
 function RelatedPicker({ value, onChange, excludeId }: { value: { id: number; name: string }[]; onChange: (v: { id: number; name: string }[]) => void; excludeId?: number }) {
   const [q, setQ] = useState('');
@@ -118,6 +128,44 @@ function RelatedPicker({ value, onChange, excludeId }: { value: { id: number; na
   );
 }
 
+/** Search single (non-combo) products and add them to a combo with a quantity. */
+function ComboPicker({ value, onChange, excludeId, readOnly }: { value: ComboItemF[]; onChange: (v: ComboItemF[]) => void; excludeId?: number; readOnly?: boolean }) {
+  const [q, setQ] = useState('');
+  const [results, setResults] = useState<ComboItemF[]>([]);
+  useEffect(() => {
+    if (q.trim().length < 2) { setResults([]); return; }
+    const t = setTimeout(() => adminApi.products({ q: q.trim(), limit: 8, kind: 'single' })
+      .then((r) => setResults(r.items.map((p) => ({ id: p.id, name: p.name, quantity: 1, price: p.effective_price })))).catch(() => {}), 250);
+    return () => clearTimeout(t);
+  }, [q]);
+  const total = value.reduce((s, c) => s + c.price * c.quantity, 0);
+  return (
+    <div>
+      {value.length > 0 && (
+        <ul className="mb-3 divide-y divide-line rounded-xl border border-line">
+          {value.map((c, i) => (
+            <li key={c.id} className="flex items-center gap-3 px-3 py-2 text-sm">
+              <span className="flex-1 font-medium text-forest">{c.name}</span>
+              <span className="text-mist">{money(c.price)}</span>
+              <label className="flex items-center gap-1 text-xs text-mist">Qty
+                <input type="number" min={1} max={20} value={c.quantity} disabled={readOnly} onChange={(e) => onChange(value.map((x, j) => (j === i ? { ...x, quantity: Math.max(1, Math.min(20, Number(e.target.value) || 1)) } : x)))} className="h-8 w-14 rounded-lg border border-line px-2 text-sm" />
+              </label>
+              {!readOnly && <button type="button" onClick={() => onChange(value.filter((_, j) => j !== i))} className="grid h-8 w-8 place-items-center rounded-lg text-[#9B2C2C] hover:bg-[#F6DEDE]" aria-label={`Remove ${c.name}`}><Icon name="trash" className="h-4 w-4" /></button>}
+            </li>
+          ))}
+          <li className="flex justify-between bg-ivory-deep/60 px-3 py-2 text-sm"><span className="font-semibold text-forest">Bought separately</span><span className="font-semibold text-forest">{money(total)}</span></li>
+        </ul>
+      )}
+      {!readOnly && value.length < 12 && <Input label="Add products to this combo" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search products by name or SKU…" />}
+      {results.length > 0 && (
+        <ul className="mt-2 divide-y divide-line rounded-xl border border-line">
+          {results.filter((r) => r.id !== excludeId && !value.some((v) => v.id === r.id)).map((r) => <li key={r.id}><button type="button" onClick={() => { onChange([...value, r]); setQ(''); }} className="flex w-full justify-between px-3 py-2 text-left text-sm hover:bg-ivory-deep"><span>{r.name}</span><span className="text-mist">{money(r.price)}</span></button></li>)}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export default function ProductForm() {
   const { id } = useParams();
   const isNew = !id;
@@ -130,7 +178,9 @@ export default function ProductForm() {
   const existing = useAsync(() => (pid ? adminApi.product(pid) : Promise.resolve(null)), [pid]);
   const cats = useAsync(() => adminApi.categories(), []);
   const attrs = useAsync(() => adminApi.attributes(), []);
-  const [f, setF] = useState<F>(BLANK);
+  const ingredients = useAsync(() => adminApi.ingredients(), []);
+  const [sp] = useSearchParams();
+  const [f, setF] = useState<F>(() => (sp.get('combo') === '1' ? { ...BLANK, is_combo: true, size_label: 'Kit' } : BLANK));
   const [slugTouched, setSlugTouched] = useState(false);
   const [slugState, setSlugState] = useState<{ available: boolean; suggestion: string } | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -194,12 +244,14 @@ export default function ProductForm() {
   if (existing.error) return <ErrorState error={existing.error} onRetry={existing.reload} />;
 
   const p = existing.data;
-  const title = isNew ? 'Add product' : f.name || 'Edit product';
+  const title = isNew ? (f.is_combo ? 'Add combo' : 'Add product') : f.name || 'Edit product';
+  const comboTotal = f.combo_items.reduce((s, c) => s + c.price * c.quantity, 0);
+  const comboPrice = Math.round(Number(f.sale_price || f.regular_price || 0) * 100);
   const steps = ROUTINE_STEPS[f.care_category] || [];
 
   return (
     <div>
-      <PageHeader title={title} crumbs={[{ label: 'Products', to: '/admin/products' }, { label: isNew ? 'New' : 'Edit' }]}
+      <PageHeader title={title} crumbs={[f.is_combo ? { label: 'Combos', to: '/admin/combos' } : { label: 'Products', to: '/admin/products' }, { label: isNew ? 'New' : 'Edit' }]}
         subtitle={p && <>Created {dateTime(p.created_at)}{p.created_by_name ? ` by ${p.created_by_name}` : ''} · Updated {dateTime(p.updated_at)}{p.updated_by_name ? ` by ${p.updated_by_name}` : ''}</>}
         actions={<>
           {p?.status === 'published' && <a href={`/products/${p.slug}`} target="_blank" rel="noopener" className="inline-flex h-9 items-center gap-2 rounded-full border border-forest/25 px-4 text-[13px] font-semibold text-forest hover:bg-forest/5"><Icon name="external" className="h-4 w-4" />View live</a>}
@@ -231,6 +283,60 @@ export default function ProductForm() {
               <Textarea className="sm:col-span-2" label="Short description" {...inp('short_description')} maxLength={300} hint={`${f.short_description.length}/300 · shown on product cards`} />
               <Textarea className="sm:col-span-2" label="Full description" {...inp('description_html')} rows={7} hint="Basic formatting allowed: <p>, <strong>, <em>, <ul>/<li>, <h2>/<h3>, links. Anything else (scripts, styles, images) is removed on save." />
             </div>
+          </Card>
+
+          <Card title="Storefront display"><div id="s-storefront" className="-mt-14 pt-14" />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Input className="sm:col-span-2" label="Tagline" optional {...inp('tagline')} maxLength={160} placeholder="e.g. Hydrate today. Glow every day." hint="Short line under the product name on cards and the product page." />
+              <div>
+                <Input label="Badge" optional value={f.badge} onChange={(e) => set('badge', e.target.value.toUpperCase())} list="badge-options" maxLength={30} disabled={readOnly} placeholder="e.g. TRENDING" hint="Shown on the product image. Leave empty to use New / Best seller automatically." />
+                <datalist id="badge-options">{BADGE_OPTIONS.map((b) => <option key={b} value={b} />)}</datalist>
+              </div>
+              <div className="flex flex-wrap items-end gap-1.5 pb-1">{BADGE_OPTIONS.map((b) => <button key={b} type="button" disabled={readOnly} onClick={() => set('badge', f.badge === b ? '' : b)} className={cx('rounded-md px-2 py-1 text-[11px] font-semibold', f.badge === b ? 'bg-pink text-white' : 'bg-ivory-deep text-forest hover:bg-pink-wash')}>{b}</button>)}</div>
+              <Textarea className="sm:col-span-2" label="Key benefits" optional {...inp('key_benefits')} rows={4} hint="One benefit per line — shown as a ✓ list on the product page." />
+              <Textarea className="sm:col-span-2" label="Suitable for" optional {...inp('suitable_for')} rows={2} placeholder="e.g. All skin types. Suitable for men and women." />
+              <fieldset className="sm:col-span-2">
+                <legend className="mb-1.5 text-[13px] font-semibold text-forest">Key ingredients</legend>
+                <p className="mb-3 text-xs text-mist">Shown in the “Key Ingredients” tab and on each ingredient’s page. <Link to="/admin/ingredients" className="underline">Manage ingredients</Link></p>
+                <div className="flex flex-wrap gap-2">
+                  {(ingredients.data?.items || []).map((ing) => {
+                    const on = f.ingredient_ids.includes(ing.id);
+                    return <button key={ing.id} type="button" disabled={readOnly} aria-pressed={on} onClick={() => set('ingredient_ids', on ? f.ingredient_ids.filter((x) => x !== ing.id) : [...f.ingredient_ids, ing.id])} className={cx('rounded-full border px-3 py-1.5 text-sm transition', on ? 'border-pink bg-pink text-white' : 'border-line text-forest hover:border-pink')}>{ing.name}</button>;
+                  })}
+                  {ingredients.data?.items.length === 0 && <p className="text-sm text-mist">No ingredients yet.</p>}
+                </div>
+              </fieldset>
+              <div className="sm:col-span-2">
+                <div className="mb-2 flex items-center justify-between"><p className="text-[13px] font-semibold text-forest">Product FAQs</p>{!readOnly && f.faqs.length < 15 && <Button type="button" size="sm" variant="secondary" onClick={() => set('faqs', [...f.faqs, { q: '', a: '' }])}><Icon name="plus" className="h-4 w-4" />Add FAQ</Button>}</div>
+                {f.faqs.length === 0 ? <p className="text-sm text-mist">No FAQs — the FAQ section is hidden on this product.</p> : (
+                  <div className="space-y-3">
+                    {f.faqs.map((q, i) => (
+                      <div key={i} className="rounded-xl border border-line p-3">
+                        <Input label={`Question ${i + 1}`} value={q.q} disabled={readOnly} onChange={(e) => set('faqs', f.faqs.map((x, j) => (j === i ? { ...x, q: e.target.value } : x)))} error={errors[`faqs.${i}`]} />
+                        <Textarea className="mt-2" label="Answer" rows={2} value={q.a} disabled={readOnly} onChange={(e) => set('faqs', f.faqs.map((x, j) => (j === i ? { ...x, a: e.target.value } : x)))} />
+                        {!readOnly && <button type="button" onClick={() => set('faqs', f.faqs.filter((_, j) => j !== i))} className="mt-2 text-xs font-semibold text-[#9B2C2C] underline">Remove</button>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </Card>
+
+          <Card title="Combo contents"><div id="s-combo" className="-mt-14 pt-14" />
+            <Checkbox label="This product is a combo / kit" description="Combos appear on the Combos page and list the products they contain. Price and stock are set on the combo itself." checked={f.is_combo} onChange={(v) => set('is_combo', v)} disabled={readOnly} />
+            {f.is_combo && (
+              <div className="mt-4">
+                <ComboPicker value={f.combo_items} onChange={(v) => set('combo_items', v)} excludeId={pid} readOnly={readOnly} />
+                {errors.combo_items && <p className="mt-2 text-[13px] text-[#9B2C2C]" role="alert">{errors.combo_items}</p>}
+                {comboTotal > 0 && comboPrice > 0 && (
+                  <p className={cx('mt-3 rounded-xl px-4 py-3 text-sm', comboPrice < comboTotal ? 'bg-okgreen-wash text-okgreen' : 'bg-[#FBEFD5] text-[#7A5410]')}>
+                    {comboPrice < comboTotal ? <>Customers save <strong>{money(comboTotal - comboPrice)}</strong> ({Math.round((1 - comboPrice / comboTotal) * 100)}%) compared with buying separately.</> : 'The combo price is not lower than buying the products separately.'}
+                    {' '}Tip: set the regular price to {money(comboTotal)} and the sale price to the combo price to show the saving as “% off”.
+                  </p>
+                )}
+              </div>
+            )}
           </Card>
 
           <Card title="Images"><div id="s-media" className="-mt-14 pt-14" />

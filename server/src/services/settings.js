@@ -14,6 +14,7 @@ export const settingsSchema = z.object({
     address: z.string().trim().max(300).default(''),
     currency: z.literal('INR').default('INR'),
     support_hours: z.string().trim().max(120).default(''),
+    whatsapp: z.string().trim().regex(/^[0-9+\s-]{0,20}$/, 'Digits, spaces, + and - only').default(''),
   }),
   shipping: z.object({
     methods: z.array(z.object({
@@ -50,6 +51,7 @@ export const DEFAULT_SETTINGS = {
     address: 'Qirevane Studio, Indiranagar, Bengaluru 560038, India',
     currency: 'INR',
     support_hours: 'Mon–Sat, 10am–6pm IST',
+    whatsapp: '',
   },
   shipping: {
     methods: [

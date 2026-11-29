@@ -1,77 +1,50 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { storeApi, type ListParams } from '../api/store';
-import type { AttrType, Facets } from '../api/types';
 import { useAsync } from '../lib/useAsync';
 import { useSeo } from '../lib/seo';
 import { useStore } from '../context/StoreContext';
-import { Button, Checkbox, Container, Drawer, EmptyState, ErrorState, Pagination, Select } from '../components/ui';
+import { EmptyState, ErrorState, Pagination } from '../components/ui';
 import { Icon } from '../components/ui/Icon';
 import { ProductGrid } from '../components/product/ProductCard';
+import { BannerSlide, PageTitle, Wrap } from '../components/layout/Sections';
 import { cx } from '../lib/format';
 
-const ATTR_LABELS: Record<AttrType, string> = { skin_type: 'Skin type', hair_type: 'Hair type', benefit: 'Benefits', preference: 'Preferences' };
-const ATTRS: AttrType[] = ['benefit', 'skin_type', 'hair_type', 'preference'];
-const FLAG_LABELS: Record<string, string> = { bestseller: 'Bestsellers', new: 'New arrivals', featured: 'Featured', sale: 'On sale' };
+export type ListingPreset = 'all' | 'combos' | 'offers' | 'new' | 'bestsellers' | 'category' | 'ingredient';
+
+const PRESETS: Record<Exclude<ListingPreset, 'category' | 'ingredient'>, { title: string; params: ListParams; description: string }> = {
+  all: { title: 'All Products', params: {}, description: 'Browse our full range of skin care, hair care, body care and combos.' },
+  combos: { title: 'Combos', params: { kind: 'combo' }, description: 'Curated kits that bundle complete routines at a better price.' },
+  offers: { title: 'Offers', params: { flag: 'sale' }, description: 'Limited-period prices on our bestsellers and combos.' },
+  new: { title: 'New Launches', params: { flag: 'new' }, description: 'The newest additions to our range.' },
+  bestsellers: { title: 'Best Sellers', params: { flag: 'bestseller' }, description: 'Our customers’ favourites.' },
+};
+
 const SORTS = [
-  { v: 'featured', l: 'Featured' }, { v: 'popular', l: 'Most popular' }, { v: 'newest', l: 'Newest' },
-  { v: 'price_asc', l: 'Price: low to high' }, { v: 'price_desc', l: 'Price: high to low' }, { v: 'rating', l: 'Top rated' },
+  { v: 'featured', l: 'Featured' }, { v: 'popular', l: 'Popularity' }, { v: 'newest', l: 'Newest first' }, { v: 'discount', l: 'Discount' },
+  { v: 'price_asc', l: 'Price: Low to High' }, { v: 'price_desc', l: 'Price: High to Low' }, { v: 'rating', l: 'Top rated' }, { v: 'name', l: 'Name: A to Z' },
 ];
+const VIEWS = [{ v: '', l: 'All' }, { v: 'combos', l: 'Combos' }, { v: 'offers', l: 'Offers' }];
 
-const list = (sp: URLSearchParams, k: string) => (sp.get(k) || '').split(',').filter(Boolean);
-
-function FilterPanel({ facets, sp, setParam, toggle }: { facets: Facets | null; sp: URLSearchParams; setParam: (k: string, v: string | null) => void; toggle: (k: AttrType, v: string) => void }) {
-  const [min, setMin] = useState(sp.get('min') || '');
-  const [max, setMax] = useState(sp.get('max') || '');
-  useEffect(() => { setMin(sp.get('min') || ''); setMax(sp.get('max') || ''); }, [sp]);
-  const applyPrice = (e: React.FormEvent) => { e.preventDefault(); setParam('min', min || null); setParam('max', max || null); };
-
-  return (
-    <div className="space-y-8">
-      <Checkbox label="In stock only" checked={sp.get('in_stock') === '1'} onChange={(v) => setParam('in_stock', v ? '1' : null)} />
-      {ATTRS.map((t) => {
-        const opts = facets?.[t] || [];
-        if (!opts.length) return null;
-        const selected = list(sp, t);
-        return (
-          <fieldset key={t}>
-            <legend className="mb-3 text-[11px] font-bold uppercase tracking-[0.18em] text-forest">{ATTR_LABELS[t]}</legend>
-            <div className="space-y-2.5">
-              {opts.map((o) => <Checkbox key={o.value} checked={selected.includes(o.value)} onChange={() => toggle(t, o.value)} label={<>{o.label} <span className="text-mist">({o.count})</span></>} />)}
-            </div>
-          </fieldset>
-        );
-      })}
-      <form onSubmit={applyPrice}>
-        <fieldset>
-          <legend className="mb-3 text-[11px] font-bold uppercase tracking-[0.18em] text-forest">Price (₹)</legend>
-          <div className="flex items-center gap-2">
-            <label className="sr-only" htmlFor="pmin">Minimum price</label>
-            <input id="pmin" inputMode="numeric" value={min} onChange={(e) => setMin(e.target.value.replace(/\D/g, ''))} placeholder={facets ? String(Math.floor(facets.price.min / 100)) : 'Min'} className="h-10 w-full rounded-lg border border-line bg-white/70 px-3 text-sm focus:border-forest focus:outline-none" />
-            <span className="text-mist">–</span>
-            <label className="sr-only" htmlFor="pmax">Maximum price</label>
-            <input id="pmax" inputMode="numeric" value={max} onChange={(e) => setMax(e.target.value.replace(/\D/g, ''))} placeholder={facets ? String(Math.ceil(facets.price.max / 100)) : 'Max'} className="h-10 w-full rounded-lg border border-line bg-white/70 px-3 text-sm focus:border-forest focus:outline-none" />
-          </div>
-          <Button type="submit" variant="secondary" size="sm" className="mt-3">Apply price</Button>
-        </fieldset>
-      </form>
-    </div>
-  );
-}
-
-export default function Shop() {
+export default function Shop({ preset = 'all' }: { preset?: ListingPreset }) {
   const { slug } = useParams();
   const [sp, setSp] = useSearchParams();
   const { store } = useStore();
-  const [filtersOpen, setFiltersOpen] = useState(false);
+  const storeName = store?.settings.store.name || 'Qirevane';
 
-  const category = useAsync(() => (slug ? storeApi.category(slug) : Promise.resolve(null)), [slug]);
+  const category = useAsync(() => (preset === 'category' && slug ? storeApi.category(slug) : Promise.resolve(null)), [preset, slug]);
+  const ingredient = useAsync(() => (preset === 'ingredient' && slug ? storeApi.ingredient(slug) : Promise.resolve(null)), [preset, slug]);
+  const offerBanners = useAsync(() => (preset === 'offers' ? storeApi.banners('offers') : Promise.resolve({ items: [] })), [preset]);
 
-  const params: ListParams = useMemo(() => ({
-    category: slug, q: sp.get('q') || undefined, sort: sp.get('sort') || undefined, page: Number(sp.get('page') || 1),
-    min: sp.get('min') || undefined, max: sp.get('max') || undefined, flag: sp.get('flag') || undefined, in_stock: sp.get('in_stock') === '1',
-    benefit: list(sp, 'benefit'), skin_type: list(sp, 'skin_type'), hair_type: list(sp, 'hair_type'), preference: list(sp, 'preference'), limit: 12,
-  }), [slug, sp]);
+  const view = sp.get('view') || '';
+  const params: ListParams = useMemo(() => {
+    const base: ListParams = preset === 'category' ? { category: slug } : preset === 'ingredient' ? { ingredient: slug } : { ...PRESETS[preset].params };
+    // Legacy /shop?flag=… links keep working.
+    if (sp.get('flag') && !base.flag) base.flag = sp.get('flag')!;
+    if (view === 'combos') base.kind = 'combo';
+    if (view === 'offers') base.flag = 'sale';
+    return { ...base, q: sp.get('q') || undefined, sort: sp.get('sort') || undefined, page: Number(sp.get('page') || 1), limit: 24 };
+  }, [preset, slug, sp, view]);
   const { data, loading, error, reload } = useAsync(() => storeApi.products(params), [JSON.stringify(params)]);
 
   const setParam = (k: string, v: string | null) => {
@@ -80,97 +53,74 @@ export default function Shop() {
     if (k !== 'page') next.delete('page');
     setSp(next, { replace: k !== 'page' });
   };
-  const toggle = (k: AttrType, v: string) => {
-    const cur = list(sp, k);
-    setParam(k, (cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v]).join(',') || null);
-  };
   const onPage = (p: number) => { setParam('page', String(p)); window.scrollTo({ top: 0, behavior: 'smooth' }); };
 
-  const labelFor = (t: AttrType, v: string) => data?.facets[t].find((o) => o.value === v)?.label || v;
-  const chips: { label: string; clear: () => void }[] = [
-    ...(sp.get('q') ? [{ label: `“${sp.get('q')}”`, clear: () => setParam('q', null) }] : []),
-    ...(sp.get('flag') ? [{ label: FLAG_LABELS[sp.get('flag')!] || sp.get('flag')!, clear: () => setParam('flag', null) }] : []),
-    ...ATTRS.flatMap((t) => list(sp, t).map((v) => ({ label: labelFor(t, v), clear: () => toggle(t, v) }))),
-    ...(sp.get('min') || sp.get('max') ? [{ label: `₹${sp.get('min') || 0} – ₹${sp.get('max') || '∞'}`, clear: () => { const n = new URLSearchParams(sp); n.delete('min'); n.delete('max'); n.delete('page'); setSp(n); } }] : []),
-    ...(sp.get('in_stock') === '1' ? [{ label: 'In stock', clear: () => setParam('in_stock', null) }] : []),
-  ];
-  const clearAll = () => { const n = new URLSearchParams(); if (sp.get('sort')) n.set('sort', sp.get('sort')!); setSp(n); };
-
   const cat = category.data;
-  const storeName = store?.settings.store.name || 'Qirevane';
-  const title = cat ? cat.name : sp.get('q') ? `Search: ${sp.get('q')}` : sp.get('flag') ? FLAG_LABELS[sp.get('flag')!] || 'Shop' : 'Shop all';
-  useSeo({ title: `${cat?.seo_title || title} — ${storeName}`, description: cat?.seo_description || cat?.description || `Browse ${title.toLowerCase()} from ${storeName}.`, noindex: !!sp.get('q'), image: cat?.image_url });
+  const ing = ingredient.data;
+  const q = sp.get('q');
+  const title = q ? `Search results for “${q}”` : cat ? cat.name : ing ? ing.name : preset === 'category' || preset === 'ingredient' ? '' : PRESETS[preset].title;
+  const description = cat?.description || ing?.description || (preset !== 'category' && preset !== 'ingredient' ? PRESETS[preset].description : '');
+  useSeo({ title: `${cat?.seo_title || title || 'Shop'} — ${storeName}`, description: cat?.seo_description || description, noindex: !!q, image: cat?.image_url || ing?.image_url });
 
-  if (slug && category.error) {
-    return <Container className="py-20"><EmptyState icon="search" title="Collection not found" body="This collection may have moved or is no longer available." action={<Link to="/shop" className="font-semibold text-forest underline">Browse all products</Link>} /></Container>;
+  if ((preset === 'category' && category.error) || (preset === 'ingredient' && ingredient.error)) {
+    return <Wrap className="py-20"><EmptyState icon="search" title="Page not found" body="This collection may have moved or is no longer available." action={<Link to="/all-products" className="font-semibold text-pink underline">Browse all products</Link>} /></Wrap>;
   }
 
+  const crumbs = [
+    ...(cat?.parent ? [{ label: cat.parent.name, to: `/collections/${cat.parent.slug}` }] : []),
+    ...(ing ? [{ label: 'Ingredients', to: '/ingredients' }] : []),
+    { label: title || '…' },
+  ];
+  const showViews = preset === 'all' || preset === 'category';
+
   return (
-    <div>
-      <div className="border-b border-line bg-sage-wash">
-        <Container className="py-10 sm:py-14">
-          <nav aria-label="Breadcrumb" className="mb-4 text-[13px] text-mist">
-            <ol className="flex flex-wrap items-center gap-1.5">
-              <li><Link to="/" className="hover:text-forest">Home</Link></li>
-              <li aria-hidden>/</li>
-              {cat?.parent && <><li><Link to={`/collections/${cat.parent.slug}`} className="hover:text-forest">{cat.parent.name}</Link></li><li aria-hidden>/</li></>}
-              <li className="text-forest" aria-current="page">{title}</li>
-            </ol>
-          </nav>
-          <h1 className="font-serif text-4xl font-light text-forest sm:text-5xl">{title}</h1>
-          {cat?.description && <p className="mt-3 max-w-2xl text-[15px] text-mist">{cat.description}</p>}
-          {cat && cat.children.length > 0 && (
-            <div className="mt-6 flex flex-wrap gap-2">
-              {cat.children.map((c) => <Link key={c.slug} to={`/collections/${c.slug}`} className="rounded-full border border-forest/20 bg-white/60 px-4 py-1.5 text-sm text-forest hover:border-forest">{c.name}</Link>)}
-            </div>
-          )}
-        </Container>
-      </div>
+    <Wrap className="pb-10">
+      <PageTitle title={title || ' '} crumbs={crumbs}>
+        <label className="relative flex h-12 min-w-[230px] items-center rounded-xl border-2 border-forest bg-white pl-4 pr-10 text-[15px] font-semibold text-forest">
+          <span className="sr-only">Sort by</span>
+          <select value={sp.get('sort') || 'featured'} onChange={(e) => setParam('sort', e.target.value === 'featured' ? null : e.target.value)} className="h-full w-full cursor-pointer appearance-none bg-transparent focus:outline-none">
+            {SORTS.map((s) => <option key={s.v} value={s.v}>{s.v === 'featured' ? 'Sort By' : s.l}</option>)}
+          </select>
+          <Icon name="refresh" className="pointer-events-none absolute right-3 h-5 w-5 rotate-90" />
+        </label>
+      </PageTitle>
 
-      <Container className="py-8 sm:py-10">
-        <div className="grid gap-10 lg:grid-cols-[240px_1fr]">
-          <aside className="hidden lg:block" aria-label="Filters">
-            <FilterPanel facets={data?.facets || null} sp={sp} setParam={setParam} toggle={toggle} />
-          </aside>
-
-          <div className="min-w-0">
-            <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-              <p className="text-sm text-mist" aria-live="polite">{loading ? 'Loading…' : `${data?.total ?? 0} product${data?.total === 1 ? '' : 's'}`}</p>
-              <div className="flex items-center gap-2">
-                <Button variant="secondary" size="sm" className="lg:hidden" onClick={() => setFiltersOpen(true)}><Icon name="filter" className="h-4 w-4" />Filters{chips.length ? ` (${chips.length})` : ''}</Button>
-                <Select aria-label="Sort by" value={sp.get('sort') || 'featured'} onChange={(e) => setParam('sort', e.target.value === 'featured' ? null : e.target.value)} className="w-48">
-                  {SORTS.map((s) => <option key={s.v} value={s.v}>{s.l}</option>)}
-                </Select>
-              </div>
-            </div>
-
-            {chips.length > 0 && (
-              <div className="mb-6 flex flex-wrap items-center gap-2" aria-label="Active filters">
-                {chips.map((c) => (
-                  <button key={c.label} onClick={c.clear} className="inline-flex items-center gap-1.5 rounded-full bg-forest px-3 py-1.5 text-[13px] text-ivory hover:bg-forest-soft" aria-label={`Remove filter ${c.label}`}>
-                    {c.label}<Icon name="close" className="h-3.5 w-3.5" />
-                  </button>
-                ))}
-                <button onClick={clearAll} className="ml-1 text-[13px] font-semibold text-forest underline underline-offset-2">Clear all</button>
-              </div>
-            )}
-
-            {error ? <ErrorState error={error} onRetry={reload} />
-              : !loading && data && data.items.length === 0 ? (
-                <EmptyState icon="search" title="No products match" body={chips.length ? 'Try removing a filter or searching for something else.' : 'Nothing here yet — check back soon.'} action={chips.length ? <Button variant="secondary" onClick={clearAll}>Clear filters</Button> : <Link to="/shop" className="font-semibold text-forest underline">Browse all</Link>} />
-              ) : (
-                <ProductGrid products={data?.items} loading={loading} skeletons={6} className={cx('lg:grid-cols-3')} />
-              )}
-
-            {data && <div className="mt-12"><Pagination page={data.page} pages={data.pages} onPage={onPage} /></div>}
-          </div>
+      {ing && (
+        <div className="mb-6 flex flex-col gap-5 rounded-[22px] bg-pink-wash p-5 sm:flex-row sm:items-center">
+          {ing.image_url && <img src={ing.image_url} alt="" className="h-24 w-24 shrink-0 rounded-full object-cover" />}
+          <p className="text-[15px] leading-relaxed text-forest/80">{ing.description}</p>
         </div>
-      </Container>
+      )}
+      {!ing && description && !q && <p className="-mt-1 mb-5 max-w-3xl text-[15px] text-mist">{description}</p>}
+      {cat && cat.children.length > 0 && (
+        <div className="mb-5 flex flex-wrap gap-2">{cat.children.map((c) => <Link key={c.slug} to={`/collections/${c.slug}`} className="rounded-full border border-forest/20 bg-white px-4 py-1.5 text-sm font-medium text-forest hover:border-pink hover:text-pink">{c.name}</Link>)}</div>
+      )}
 
-      <Drawer open={filtersOpen} onClose={() => setFiltersOpen(false)} title="Filters" side="left"
-        footer={<div className="flex gap-3"><Button variant="secondary" block onClick={clearAll}>Clear all</Button><Button block onClick={() => setFiltersOpen(false)}>Show {data?.total ?? ''} results</Button></div>}>
-        <div className="p-5"><FilterPanel facets={data?.facets || null} sp={sp} setParam={setParam} toggle={toggle} /></div>
-      </Drawer>
-    </div>
+      {preset === 'offers' && (offerBanners.data?.items.length || 0) > 0 && (
+        <div className="mb-8 grid gap-5 md:grid-cols-2">{offerBanners.data!.items.map((b) => <BannerSlide key={b.id} b={b} tall={false} />)}</div>
+      )}
+
+      {showViews && (
+        <div className="mb-6 flex flex-wrap gap-3" role="tablist" aria-label="Filter products">
+          {VIEWS.map((v) => (
+            <button key={v.l} role="tab" aria-selected={view === v.v} onClick={() => setParam('view', v.v || null)}
+              className={cx('h-11 rounded-full px-6 text-[14px] font-medium uppercase tracking-wide transition', view === v.v ? 'bg-[#FF8FA8] text-white shadow-pink' : 'border border-forest/25 bg-white text-forest hover:border-pink')}>
+              {v.l}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {error ? <ErrorState error={error} onRetry={reload} />
+        : !loading && data && data.items.length === 0 ? (
+          <EmptyState icon="search" title="No products found" body={q ? 'Try a different search term.' : 'Nothing here yet — check back soon.'} action={<Link to="/all-products" className="font-semibold text-pink underline">Browse all products</Link>} />
+        ) : (
+          <div className="bg-rail rounded-[28px] p-3 sm:p-6">
+            <p className="mb-4 px-1 text-sm font-medium text-forest/70" aria-live="polite">{loading ? 'Loading…' : `${data?.total ?? 0} product${data?.total === 1 ? '' : 's'}`}</p>
+            <ProductGrid products={data?.items} loading={loading} skeletons={8} />
+          </div>
+        )}
+      {data && <div className="mt-10"><Pagination page={data.page} pages={data.pages} onPage={onPage} /></div>}
+    </Wrap>
   );
 }

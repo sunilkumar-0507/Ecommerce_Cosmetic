@@ -9,6 +9,7 @@ const text = (max) => z.string().trim().max(max).default('');
 
 export const CONTENT_SCHEMAS = {
   announcement: z.object({ enabled: z.boolean(), messages: z.array(z.object({ text: z.string().trim().min(1).max(140), href: href.default('') })).max(5) }),
+  disclaimer: z.object({ title: text(60), items: z.array(z.string().trim().min(1).max(300)).max(15) }),
   hero: z.object({
     eyebrow: text(60),
     title: z.string().trim().min(1).max(120),
@@ -33,12 +34,13 @@ export const CONTENT_SCHEMAS = {
       title: z.string().trim().min(1).max(80),
       subtitle: text(200),
       rule: z.discriminatedUnion('type', [
-        z.object({ type: z.literal('flag'), value: z.enum(['bestseller', 'new', 'featured', 'sale']) }),
+        z.object({ type: z.literal('flag'), value: z.enum(['bestseller', 'new', 'featured', 'sale', 'combo']) }),
         z.object({ type: z.literal('category'), value: z.string().trim().min(1).max(140) }),
       ]),
-      limit: z.number().int().min(2).max(12).default(4),
+      limit: z.number().int().min(2).max(16).default(4),
+      style: z.enum(['rail', 'grid']).default('rail'),
       enabled: z.boolean().default(true),
-    })).max(6),
+    })).max(10),
   }),
   routine_promo: z.object({ eyebrow: text(40), title: z.string().trim().min(1).max(100), body: text(300), cta_label: z.string().trim().min(1).max(40), image_url: imageUrl, image_alt: text(160) }),
   finder_promo: z.object({ eyebrow: text(40), title: z.string().trim().min(1).max(100), body: text(300), cta_label: z.string().trim().min(1).max(40) }),
@@ -47,10 +49,15 @@ export const CONTENT_SCHEMAS = {
     eyebrow: text(40), title: z.string().trim().min(1).max(120), body: text(1200), image_url: imageUrl, image_alt: text(160),
     cta_label: text(40), cta_href: href.default(''),
   }),
-  trust: z.object({ items: z.array(z.object({ title: z.string().trim().min(1).max(60), body: text(160), icon: z.enum(['truck', 'return', 'lock', 'chat', 'leaf']).default('truck') })).max(4) }),
+  trust: z.object({ items: z.array(z.object({ title: z.string().trim().min(1).max(60), body: text(160), icon: z.enum(['truck', 'return', 'lock', 'chat', 'leaf', 'cash']).default('truck') })).max(4) }),
   testimonials: z.object({ title: text(80), subtitle: text(200), max: z.number().int().min(0).max(12).default(6) }),
   faqs: z.object({ title: text(80), items: z.array(z.object({ q: z.string().trim().min(1).max(200), a: z.string().trim().min(1).max(1200) })).max(20) }),
   newsletter: z.object({ title: text(80), body: text(240) }),
+  pledges: z.object({
+    eyebrow: text(40), title: text(80),
+    items: z.array(z.object({ title: z.string().trim().min(1).max(80), body: text(300), icon: z.enum(['shield', 'leaf', 'flask', 'sparkle', 'drop', 'recycle']).default('shield') })).max(6),
+    badges: z.array(z.object({ title: z.string().trim().min(1).max(40), body: text(80) })).max(4).default([]),
+  }),
   footer: z.object({
     blurb: text(300),
     columns: z.array(z.object({ title: z.string().trim().min(1).max(40), links: z.array(z.object({ label: z.string().trim().min(1).max(40), href })).max(8) })).max(4),

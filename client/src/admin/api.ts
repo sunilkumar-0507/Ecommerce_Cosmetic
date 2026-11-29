@@ -5,6 +5,7 @@ export interface AdminProductRow {
   id: number; name: string; slug: string; sku: string; status: 'draft' | 'published' | 'archived'; regular_price_paise: number; sale_price_paise: number | null;
   effective_price: number; stock_quantity: number; low_stock_threshold_effective: number; has_variants: number; is_featured: number; is_bestseller: number; is_new_arrival: number;
   updated_at: string; created_at: string; category_name: string; image_url: string | null;
+  is_combo: number; badge: string | null; combo_item_count: number; units_sold: number;
 }
 export interface AdminVariant { id?: number; name: string; sku: string; regular_price_paise?: number; sale_price_paise?: number | null; stock_quantity: number; is_active: number | boolean }
 export interface AdminProduct {
@@ -13,6 +14,8 @@ export interface AdminProduct {
   has_variants: number; size_label: string | null; status: string; is_featured: number; is_bestseller: number; is_new_arrival: number; ingredients: string | null; usage_instructions: string | null;
   routine_step: string | null; routine_time: string | null; seo_title: string | null; seo_description: string | null; canonical_url: string | null; og_image_url: string | null;
   created_at: string; updated_at: string; published_at: string | null; created_by_name?: string; updated_by_name?: string; category_slug: string;
+  tagline: string | null; badge: string | null; is_combo: number; key_benefits: string | null; suitable_for: string | null; faqs: { q: string; a: string }[];
+  combo_items: { product_id: number; quantity: number; name: string; regular_price_paise: number; sale_price_paise: number | null }[]; ingredient_ids: number[];
   images: { id: number; url: string; alt: string }[]; variants: (AdminVariant & { id: number; regular_price_paise: number })[]; attribute_option_ids: number[]; related: { id: number; name: string; slug: string }[];
 }
 export interface AttributeOption { id: number; type: 'skin_type' | 'hair_type' | 'benefit' | 'preference'; value: string; label: string; product_count: number }
@@ -39,6 +42,23 @@ export interface Dashboard {
   bestsellers: { product_id: number | null; product_name: string; units: number; revenue: number }[];
   activity: { id: number; action: string; entity_type: string; entity_id: string | null; created_at: string; user_name: string | null }[];
   daily: { day: string; orders: number; revenue: number }[];
+}
+
+export interface AdminBanner {
+  id: number; placement: 'home_hero' | 'home_mid' | 'offers'; eyebrow: string; title: string; subtitle: string; cta_label: string; href: string;
+  image_url: string; mobile_image_url: string; theme: 'light' | 'dark'; sort_order: number; is_active: boolean; starts_at: string | null; ends_at: string | null; updated_at: string;
+}
+export interface AdminIngredient { id: number; name: string; slug: string; description: string | null; image_url: string | null; sort_order: number; is_visible: boolean; product_count: number }
+export interface AdminPost { id: number; title: string; slug: string; excerpt: string; body_html?: string; cover_image_url: string; author_name: string; status: 'draft' | 'published'; published_at: string | null; updated_at: string }
+export interface Enquiry { id: number; type: 'contact' | 'distributor'; name: string; email: string; phone: string; city: string; subject: string; message: string; status: 'new' | 'in_progress' | 'resolved'; created_at: string }
+export interface Breakdown { name: string; units?: number; orders?: number; revenue?: number }
+export interface SalesReport {
+  range: { from: string; to: string };
+  summary: { orders: number; gross: number; discounts: number; shipping: number; tax: number; net: number; collected: number; paid_orders: number; units: number; customers: number; aov: number; cancelled_orders: number; cancelled_value: number };
+  daily: { day: string; orders: number; net: number }[];
+  top_products: { product_id: number | null; product_name: string; is_combo: boolean; units: number; revenue: number; orders: number }[];
+  by_category: Breakdown[]; by_kind: Breakdown[]; by_payment: Breakdown[]; by_state: Breakdown[]; by_status: Breakdown[];
+  coupons: { code: string; orders: number; discount: number }[];
 }
 
 type Q = Record<string, string | number | boolean | undefined | null>;
@@ -89,5 +109,21 @@ export const adminApi = {
   createStaff: (b: unknown) => api.post<{ id: number }>('/admin/staff', b),
   updateStaff: (id: number, b: { roles?: string[]; is_active?: boolean }) => api.patch(`/admin/staff/${id}`, b),
   audit: (q: Q) => api.get<Paged<AuditRow>>('/admin/audit', q),
+  banners: () => api.get<{ items: AdminBanner[] }>('/admin/banners'),
+  createBanner: (b: unknown) => api.post<{ id: number }>('/admin/banners', b),
+  updateBanner: (id: number, b: unknown) => api.put<{ id: number }>(`/admin/banners/${id}`, b),
+  deleteBanner: (id: number) => api.del<{ ok: boolean }>(`/admin/banners/${id}`),
+  ingredients: () => api.get<{ items: AdminIngredient[] }>('/admin/ingredients'),
+  createIngredient: (b: unknown) => api.post<{ id: number }>('/admin/ingredients', b),
+  updateIngredient: (id: number, b: unknown) => api.put<{ id: number }>(`/admin/ingredients/${id}`, b),
+  deleteIngredient: (id: number) => api.del<{ ok: boolean }>(`/admin/ingredients/${id}`),
+  posts: () => api.get<{ items: AdminPost[] }>('/admin/blog'),
+  post: (id: number) => api.get<AdminPost>(`/admin/blog/${id}`),
+  createPost: (b: unknown) => api.post<{ id: number }>('/admin/blog', b),
+  updatePost: (id: number, b: unknown) => api.put<{ id: number }>(`/admin/blog/${id}`, b),
+  deletePost: (id: number) => api.del<{ ok: boolean }>(`/admin/blog/${id}`),
+  enquiries: (q: Q) => api.get<Paged<Enquiry> & { counts: Record<string, number> }>('/admin/enquiries', q),
+  setEnquiryStatus: (id: number, status: Enquiry['status']) => api.patch(`/admin/enquiries/${id}`, { status }),
+  salesReport: (q: { from?: string; to?: string }) => api.get<SalesReport>('/admin/reports/sales', q),
   upload: (file: File) => { const f = new FormData(); f.append('file', file); return api.upload<{ url: string }>('/admin/uploads', f); },
 };

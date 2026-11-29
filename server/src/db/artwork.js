@@ -104,3 +104,74 @@ export function sceneArtwork({ care = 'skincare', title = '', width = 1600, heig
   ${title ? `<text x="${width * 0.06}" y="${height * 0.12}" font-family="Georgia, serif" font-size="${height * 0.04}" fill="${p.ink}" fill-opacity=".0">${esc(title)}</text>` : ''}
 </svg>`;
 }
+
+// ---------- Demo storefront artwork (banners, ingredients, blog covers) ----------
+const BANNER_PALETTES = {
+  blush: { bg1: '#FFE4EE', bg2: '#FBC6D8', accent: '#E91E78', body: '#FFFFFF', cap: '#1A1A1A' },
+  peach: { bg1: '#FFF1E6', bg2: '#FFD2B8', accent: '#F26B3A', body: '#FFFFFF', cap: '#3A2A20' },
+  lilac: { bg1: '#F3ECFF', bg2: '#D9C8FB', accent: '#7B4FD6', body: '#FFFFFF', cap: '#22163F' },
+  mint: { bg1: '#E9FBF3', bg2: '#BFEBD8', accent: '#1F9D6B', body: '#FFFFFF', cap: '#123B2B' },
+  night: { bg1: '#1B1420', bg2: '#3A1D33', accent: '#FF4F9A', body: '#FCEFF5', cap: '#FF4F9A' },
+};
+
+/** Wide banner background with a product group on the right; headline text is rendered by the page. */
+export function bannerArtwork({ palette = 'blush', width = 1600, height = 600 }) {
+  const p = BANNER_PALETTES[palette] || BANNER_PALETTES.blush;
+  const s = height / 700;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${p.bg1}"/><stop offset="1" stop-color="${p.bg2}"/></linearGradient>
+    <radialGradient id="r" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fff" stop-opacity=".7"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="${width}" height="${height}" fill="url(#g)"/>
+  <circle cx="${width * 0.74}" cy="${height * 0.5}" r="${height * 0.46}" fill="url(#r)"/>
+  <circle cx="${width * 0.93}" cy="${height * 0.12}" r="${height * 0.2}" fill="${p.accent}" fill-opacity=".10"/>
+  <circle cx="${width * 0.52}" cy="${height * 0.92}" r="${height * 0.14}" fill="${p.accent}" fill-opacity=".08"/>
+  <path d="M${width * 0.56} ${height} C ${width * 0.6} ${height * 0.72}, ${width * 0.66} ${height * 0.66}, ${width * 0.7} ${height * 0.6} C ${width * 0.67} ${height * 0.78}, ${width * 0.63} ${height * 0.9}, ${width * 0.56} ${height} Z" fill="${p.accent}" fill-opacity=".22"/>
+  <ellipse cx="${width * 0.75}" cy="${height * 0.9}" rx="${width * 0.17}" ry="${height * 0.035}" fill="#000" fill-opacity=".08"/>
+  <g transform="translate(${width * 0.75 - 330 * s}, ${height * 0.08}) scale(${s})">
+    <rect x="40" y="250" width="150" height="400" rx="28" fill="${p.body}" stroke="${p.accent}" stroke-opacity=".35"/>
+    <rect x="85" y="200" width="60" height="54" rx="8" fill="${p.cap}"/>
+    <rect x="62" y="380" width="106" height="120" rx="8" fill="${p.accent}" fill-opacity=".12"/>
+    <rect x="230" y="140" width="150" height="510" rx="26" fill="${p.accent}" fill-opacity=".9"/>
+    <rect x="272" y="80" width="66" height="64" rx="10" fill="${p.cap}"/>
+    <rect x="252" y="330" width="106" height="140" rx="8" fill="${p.body}" fill-opacity=".9"/>
+    <rect x="420" y="390" width="230" height="260" rx="40" fill="${p.body}" stroke="${p.accent}" stroke-opacity=".35"/>
+    <rect x="430" y="340" width="210" height="60" rx="14" fill="${p.cap}"/>
+    <rect x="455" y="470" width="160" height="90" rx="8" fill="${p.accent}" fill-opacity=".12"/>
+  </g>
+</svg>`;
+}
+
+const ING_COLORS = ['#F48FB1', '#FFB74D', '#81C784', '#64B5F6', '#BA68C8', '#4DB6AC', '#FF8A65', '#AED581', '#9575CD', '#F06292', '#FFD54F', '#4FC3F7'];
+
+/** Square ingredient illustration: a soft botanical motif in the ingredient's colour. */
+export function ingredientArtwork({ index = 0, size = 600 }) {
+  const c = ING_COLORS[index % ING_COLORS.length];
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="${size}" height="${size}">
+  <defs><radialGradient id="r" cx=".5" cy=".45" r=".6"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="${c}" stop-opacity=".35"/></radialGradient></defs>
+  <rect width="600" height="600" fill="url(#r)"/>
+  <g transform="translate(300 300)">
+    ${[0, 60, 120, 180, 240, 300].map((a) => `<ellipse rx="54" ry="120" transform="rotate(${a + index * 7}) translate(0 -96)" fill="${c}" fill-opacity=".55"/>`).join('')}
+    <circle r="62" fill="#fff" fill-opacity=".9"/><circle r="34" fill="${c}"/>
+  </g>
+</svg>`;
+}
+
+/** Blog cover: abstract shapes in a pink palette. */
+export function blogArtwork({ index = 0, width = 1200, height = 700 }) {
+  const pal = Object.values(BANNER_PALETTES)[index % 4];
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${pal.bg1}"/><stop offset="1" stop-color="${pal.bg2}"/></linearGradient></defs>
+  <rect width="${width}" height="${height}" fill="url(#g)"/>
+  <circle cx="${width * 0.3}" cy="${height * 0.45}" r="${height * 0.3}" fill="#fff" fill-opacity=".55"/>
+  <circle cx="${width * 0.72}" cy="${height * 0.6}" r="${height * 0.22}" fill="${pal.accent}" fill-opacity=".18"/>
+  <path d="M${width * 0.1} ${height} C ${width * 0.25} ${height * 0.6}, ${width * 0.45} ${height * 0.55}, ${width * 0.6} ${height * 0.48} C ${width * 0.45} ${height * 0.75}, ${width * 0.3} ${height * 0.9}, ${width * 0.1} ${height} Z" fill="${pal.accent}" fill-opacity=".2"/>
+  <g transform="translate(${width * 0.62} ${height * 0.18}) scale(${height / 1100})">
+    <rect x="0" y="160" width="150" height="420" rx="26" fill="#fff" stroke="${pal.accent}" stroke-opacity=".3"/>
+    <rect x="45" y="110" width="60" height="54" rx="8" fill="${pal.cap}"/>
+    <rect x="190" y="260" width="200" height="320" rx="34" fill="#fff" stroke="${pal.accent}" stroke-opacity=".3"/>
+    <rect x="200" y="215" width="180" height="50" rx="12" fill="${pal.cap}"/>
+  </g>
+</svg>`;
+}

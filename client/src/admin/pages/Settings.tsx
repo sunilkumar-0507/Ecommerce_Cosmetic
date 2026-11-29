@@ -43,6 +43,7 @@ export default function Settings() {
             <Input label="Support email" value={s.store.email} onChange={(x) => upd('store.email', x.target.value)} error={e('store.email')} />
             <Input label="Phone" value={s.store.phone} onChange={(x) => upd('store.phone', x.target.value)} />
             <Input label="Support hours" value={s.store.support_hours} onChange={(x) => upd('store.support_hours', x.target.value)} />
+            <Input label="WhatsApp number" optional value={s.store.whatsapp || ''} onChange={(x) => upd('store.whatsapp', x.target.value)} placeholder="e.g. +91 98xxxxxxxx" hint="Shows the floating WhatsApp chat button. Leave empty to hide it." />
             <Input label="Currency" value="INR (₹)" disabled hint="Prices are stored in paise." />
             <Textarea className="sm:col-span-2" label="Address" value={s.store.address} onChange={(x) => upd('store.address', x.target.value)} />
           </div>

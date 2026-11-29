@@ -16,6 +16,9 @@ const MAX_QTY_PER_LINE = 10;
 
 const escapeLike = (s) => s.replace(/[\\%_]/g, (m) => `\\${m}`);
 
+const splitLines = (t) => (t ? String(t).split(/\r?\n/).map((l) => l.replace(/^[\s•✓*-]+/, '').trim()).filter(Boolean) : []);
+const parseJson = (v) => { if (v == null) return null; if (typeof v !== 'string') return v; try { return JSON.parse(v); } catch { return null; } };
+
 function stockStatus(qty, threshold) {
   if (qty <= 0) return 'out_of_stock';
   if (qty <= threshold) return 'low_stock';
@@ -81,6 +84,9 @@ export async function hydrateProducts(rows, { detail = false } = {}) {
       slug: p.slug,
       sku: p.sku,
       short_description: p.short_description,
+      tagline: p.tagline || null,
+      badge: p.badge || null,
+      is_combo: !!p.is_combo,
       care_category: p.care_category,
       category: { id: p.category_id, name: p.category_name, slug: p.category_slug },
       price: price.price,
@@ -96,7 +102,7 @@ export async function hydrateProducts(rows, { detail = false } = {}) {
       has_variants: !!p.has_variants,
       variants: vs,
       attributes,
-      flags: { featured: !!p.is_featured, bestseller: !!p.is_bestseller, new_arrival: !!p.is_new_arrival },
+      flags: { featured: !!p.is_featured, bestseller: !!p.is_bestseller, new_arrival: !!p.is_new_arrival, combo: !!p.is_combo },
       rating_avg: p.rating_avg == null ? null : Number(p.rating_avg),
       rating_count: p.rating_count,
       routine_step: p.routine_step,
@@ -107,6 +113,9 @@ export async function hydrateProducts(rows, { detail = false } = {}) {
         description_html: p.description_html || '',
         ingredients: p.ingredients,
         usage_instructions: p.usage_instructions,
+        key_benefits: splitLines(p.key_benefits),
+        suitable_for: p.suitable_for || null,
+        faqs: parseJson(p.faqs) || [],
         seo: { title: p.seo_title, description: p.seo_description, canonical_url: p.canonical_url, og_image_url: p.og_image_url },
         category_care: p.care_category,
         updated_at: p.updated_at,
@@ -167,6 +176,13 @@ export async function listProducts(f) {
   if (f.flag === 'bestseller') where.push('p.is_bestseller = 1');
   if (f.flag === 'new') where.push('p.is_new_arrival = 1');
   if (f.flag === 'sale') where.push(`${EFFECTIVE_PRICE_SQL} < p.regular_price_paise`);
+  if (f.flag === 'combo') where.push('p.is_combo = 1');
+  if (f.kind === 'combo') where.push('p.is_combo = 1');
+  if (f.kind === 'single') where.push('p.is_combo = 0');
+  if (f.ingredient) {
+    where.push('EXISTS (SELECT 1 FROM product_ingredients pi JOIN ingredients i ON i.id = pi.ingredient_id WHERE pi.product_id = p.id AND i.slug = ?)');
+    params.push(f.ingredient);
+  }
   if (f.in_stock) where.push('p.stock_quantity > 0');
   if (f.exclude_ids?.length) { where.push('p.id NOT IN (?)'); params.push(f.exclude_ids); }
 
@@ -176,6 +192,8 @@ export async function listProducts(f) {
     price_desc: `${EFFECTIVE_PRICE_SQL} DESC, p.id`,
     popular: 'p.units_sold DESC, p.rating_count DESC, p.id DESC',
     rating: 'p.rating_avg IS NULL, p.rating_avg DESC, p.rating_count DESC',
+    name: 'p.name ASC',
+    discount: `(p.regular_price_paise - ${EFFECTIVE_PRICE_SQL}) / p.regular_price_paise DESC, p.id DESC`,
     featured: 'p.is_featured DESC, p.is_bestseller DESC, p.published_at DESC',
   }[f.sort || 'featured'] || 'p.is_featured DESC, p.published_at DESC';
 
@@ -237,6 +255,31 @@ export async function getPublicProductBySlug(slug) {
     related = [...related, ...more];
   }
   product.related = await hydrateProducts(related);
+
+  const [comboRows, ingRows, partOf] = await Promise.all([
+    row.is_combo
+      ? query(
+          `SELECT p.id, p.name, p.slug, p.short_description, ci.quantity,
+                  (SELECT url FROM product_images pi WHERE pi.product_id = p.id ORDER BY sort_order, id LIMIT 1) AS image_url
+             FROM combo_items ci JOIN products p ON p.id = ci.product_id
+            WHERE ci.combo_id = ? ORDER BY ci.sort_order, p.name`,
+          [row.id],
+        )
+      : [],
+    query(
+      `SELECT i.name, i.slug, i.description, i.image_url FROM product_ingredients pi JOIN ingredients i ON i.id = pi.ingredient_id
+        WHERE pi.product_id = ? AND i.is_visible = 1 ORDER BY pi.sort_order, i.name`,
+      [row.id],
+    ),
+    // Combos that include this product ("Also available in").
+    query(
+      `${BASE_SELECT} JOIN combo_items ci ON ci.combo_id = p.id WHERE ci.product_id = ? AND ${PUBLIC_WHERE} ORDER BY p.units_sold DESC LIMIT 4`,
+      [row.id],
+    ),
+  ]);
+  product.combo_items = comboRows.map((c) => ({ id: c.id, name: c.name, slug: c.slug, short_description: c.short_description, quantity: c.quantity, image_url: c.image_url }));
+  product.key_ingredients = ingRows;
+  product.in_combos = await hydrateProducts(partOf);
   return product;
 }
 

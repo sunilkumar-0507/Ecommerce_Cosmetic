@@ -2,9 +2,14 @@
   "name": "qirevane",
   "private": true,
   "version": "1.0.0",
-  "description": "Qirevane — full-stack personal care e-commerce (React + Express + MySQL)",
-  "workspaces": ["server", "client"],
-  "engines": { "node": ">=22.9" },
+  "description": "Qirevane \u00e2\u20ac\u201d full-stack personal care e-commerce (React + Express + MySQL)",
+  "workspaces": [
+    "server",
+    "client"
+  ],
+  "engines": {
+    "node": ">=22.9"
+  },
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "dev:server": "npm run dev --workspace server",
@@ -15,6 +20,8 @@
     "build": "npm run build --workspace client",
     "start": "npm run start --workspace server",
     "typecheck": "npm run typecheck --workspace client",
-    "test": "npm test --workspace server && npm test --workspace client"
+    "test": "npm test --workspace server && npm test --workspace client",
+    "db:seed:demo": "npm run db:seed:demo --workspace server --",
+    "db:demo": "npm run db:setup && npm run db:seed:demo"
   }
 }

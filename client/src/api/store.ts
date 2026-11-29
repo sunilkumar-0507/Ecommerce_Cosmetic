@@ -1,13 +1,13 @@
 import { api } from './client';
 import type {
-  StoreData, HomeData, ProductList, ProductDetail, Category, Review, CartView, Totals, User, Address, Order, Paged,
+  StoreData, HomeData, Banner, Ingredient, BlogCard, BlogPost, ProductList, ProductDetail, Category, Review, CartView, Totals, User, Address, Order, Paged,
   RecResponse, RoutineResponse, RecOptions, Care,
 } from './types';
 
 export interface ListParams {
   q?: string; category?: string; care?: Care; min?: number | string; max?: number | string;
   benefit?: string[]; skin_type?: string[]; hair_type?: string[]; preference?: string[];
-  flag?: string; in_stock?: boolean; sort?: string; page?: number; limit?: number;
+  flag?: string; kind?: 'combo' | 'single'; ingredient?: string; in_stock?: boolean; sort?: string; page?: number; limit?: number;
 }
 
 export const storeApi = {
@@ -21,6 +21,14 @@ export const storeApi = {
   suggest: (q: string) => api.get<{ items: { name: string; slug: string; price: number; image: { url: string; alt: string } | null; category: string }[]; total: number }>('/search/suggest', { q }),
   page: (slug: string) => api.get<{ slug: string; title: string; body_html: string; seo_description: string | null; updated_at: string }>(`/pages/${encodeURIComponent(slug)}`),
   newsletter: (email: string, source = 'footer') => api.post<{ ok: boolean; message: string }>('/newsletter', { email, source }),
+  productsByIds: (ids: number[]) => api.get<{ items: ProductList['items'] }>('/products-by-ids', { ids }),
+  banners: (placement?: Banner['placement']) => api.get<{ items: Banner[] }>('/banners', { placement }),
+  ingredients: () => api.get<{ items: Ingredient[] }>('/ingredients'),
+  ingredient: (slug: string) => api.get<Ingredient>(`/ingredients/${encodeURIComponent(slug)}`),
+  blog: (page = 1) => api.get<Paged<BlogCard>>('/blog', { page }),
+  blogPost: (slug: string) => api.get<BlogPost>(`/blog/${encodeURIComponent(slug)}`),
+  enquiry: (body: { type: 'contact' | 'distributor'; name: string; email: string; phone?: string; city?: string; subject?: string; message: string }) =>
+    api.post<{ ok: boolean; message: string }>('/enquiries', body),
 };
 
 export const recApi = {

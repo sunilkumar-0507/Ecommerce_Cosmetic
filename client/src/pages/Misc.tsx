@@ -2,31 +2,38 @@ import { Link, useParams } from 'react-router-dom';
 import { storeApi } from '../api/store';
 import { useAsync } from '../lib/useAsync';
 import { useSeo } from '../lib/seo';
-import { ButtonLink, Container, EmptyState, Skeleton } from '../components/ui';
+import { useStore } from '../context/StoreContext';
+import { EmptyState, Skeleton } from '../components/ui';
+import { PageTitle, Wrap } from '../components/layout/Sections';
 import { date } from '../lib/format';
 
-export function PolicyPage() {
-  const { slug = '' } = useParams();
+export function PolicyPage({ slug: fixedSlug }: { slug?: string }) {
+  const params = useParams();
+  const slug = fixedSlug || params.slug || '';
+  const { store } = useStore();
+  const name = store?.settings.store.name || 'Qirevane';
   const { data, loading, error } = useAsync(() => storeApi.page(slug), [slug]);
-  useSeo(data ? { title: `${data.title} — Qirevane`, description: data.seo_description } : error ? { title: 'Page not found — Qirevane', noindex: true } : null);
-  if (loading) return <Container className="max-w-3xl py-14"><Skeleton className="h-10 w-2/3" /><Skeleton className="mt-6 h-64" /></Container>;
+  useSeo(data ? { title: `${data.title} — ${name}`, description: data.seo_description } : error ? { title: `Page not found — ${name}`, noindex: true } : null);
+  if (loading) return <Wrap className="max-w-3xl py-14"><Skeleton className="h-10 w-2/3" /><Skeleton className="mt-6 h-64" /></Wrap>;
   if (error || !data) return <NotFound />;
   return (
-    <Container className="max-w-3xl py-12 sm:py-16">
-      <nav aria-label="Breadcrumb" className="mb-4 text-[13px] text-mist"><Link to="/" className="hover:text-forest">Home</Link> / <span className="text-forest">{data.title}</span></nav>
-      <h1 className="font-serif text-4xl font-light text-forest sm:text-5xl">{data.title}</h1>
-      <p className="mt-2 text-xs text-mist">Last updated {date(data.updated_at)}</p>
-      {/* body_html is sanitised on the server before storage */}
-      <div className="prose-q mt-8" dangerouslySetInnerHTML={{ __html: data.body_html }} />
-    </Container>
+    <Wrap className="pb-12">
+      <div className="mx-auto max-w-3xl">
+        <PageTitle title={data.title} crumbs={[{ label: data.title }]} />
+        <p className="mb-8 text-xs text-mist">Last updated {date(data.updated_at)}</p>
+        {/* body_html is sanitised on the server before storage */}
+        <div className="prose-q rounded-[22px] border border-line bg-white p-6 sm:p-10" dangerouslySetInnerHTML={{ __html: data.body_html }} />
+      </div>
+    </Wrap>
   );
 }
 
 export function NotFound() {
-  useSeo({ title: 'Page not found — Qirevane', noindex: true });
+  useSeo({ title: 'Page not found', noindex: true });
   return (
-    <Container className="py-20">
-      <EmptyState icon="leaf" title="We couldn’t find that page" body="It may have moved, or the link may be incorrect." action={<div className="flex flex-wrap justify-center gap-3"><ButtonLink to="/">Go home</ButtonLink><ButtonLink to="/shop" variant="secondary">Shop all</ButtonLink></div>} />
-    </Container>
+    <Wrap className="py-20">
+      <EmptyState icon="search" title="We couldn’t find that page" body="It may have moved, or the link may be incorrect."
+        action={<div className="flex flex-wrap justify-center gap-3"><Link to="/" className="inline-flex h-11 items-center rounded-lg bg-black px-6 text-sm font-bold uppercase text-white hover:bg-pink">Go home</Link><Link to="/all-products" className="inline-flex h-11 items-center rounded-lg border border-forest px-6 text-sm font-bold uppercase text-forest hover:border-pink hover:text-pink">Shop all</Link></div>} />
+    </Wrap>
   );
 }

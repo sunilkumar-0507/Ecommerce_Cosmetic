@@ -26,6 +26,12 @@ publicRouter.get('/store', async (_req, res) => {
       announcement: content.announcement || { enabled: false, messages: [] },
       footer: content.footer || null,
       newsletter: content.newsletter || null,
+      trust: content.trust || null,
+      disclaimer: content.disclaimer || null,
+      nav: {
+        ingredients: await query('SELECT name, slug FROM ingredients WHERE is_visible = 1 ORDER BY sort_order, name LIMIT 12'),
+        combos: await query(`SELECT p.name, p.slug FROM products p JOIN categories c ON c.id = p.category_id WHERE p.is_combo = 1 AND ${PUBLIC_WHERE} ORDER BY p.is_featured DESC, p.units_sold DESC LIMIT 8`),
+      },
     };
   });
   res.json(data);
@@ -43,8 +49,9 @@ publicRouter.get('/home', async (_req, res) => {
         : { category: col.rule.value, sort: 'featured' };
       const r = await listProducts({ ...filters, limit: col.limit, facets: false });
       if (r.items.length) {
-        const href = col.rule.type === 'flag' ? `/shop?flag=${col.rule.value}` : `/collections/${col.rule.value}`;
-        collections.push({ title: col.title, subtitle: col.subtitle, href, products: r.items });
+        const flagHref = { bestseller: '/best-sellers', new: '/new-launches', sale: '/offers', combo: '/combos', featured: '/all-products' };
+        const href = col.rule.type === 'flag' ? flagHref[col.rule.value] || `/shop?flag=${col.rule.value}` : `/collections/${col.rule.value}`;
+        collections.push({ title: col.title, subtitle: col.subtitle, href, products: r.items, style: col.style || 'rail' });
       }
     }
 
@@ -69,7 +76,10 @@ publicRouter.get('/home', async (_req, res) => {
         )
       : [];
 
+    const banners = await activeBanners();
     return {
+      banners: { hero: banners.filter((b) => b.placement === 'home_hero'), mid: banners.filter((b) => b.placement === 'home_mid') },
+      pledges: content.pledges || null,
       hero: content.hero || null,
       promo_banners: (content.promo_banners?.items || []).filter((b) => b.enabled !== false),
       featured_categories: { title: content.featured_categories?.title, subtitle: content.featured_categories?.subtitle, items: featuredCategories },
@@ -96,6 +106,71 @@ publicRouter.get('/categories/:slug', async (req, res) => {
   res.json(c);
 });
 
+async function activeBanners(placement) {
+  return query(
+    `SELECT id, placement, eyebrow, title, subtitle, cta_label, href, image_url, mobile_image_url, theme FROM banners
+      WHERE is_active = 1 ${placement ? 'AND placement = ?' : ''}
+        AND (starts_at IS NULL OR starts_at <= UTC_TIMESTAMP()) AND (ends_at IS NULL OR ends_at > UTC_TIMESTAMP())
+      ORDER BY sort_order, id`,
+    placement ? [placement] : [],
+  );
+}
+
+publicRouter.get('/banners', validateQuery(z.object({ placement: z.enum(['home_hero', 'home_mid', 'offers']).optional() })), async (req, res) => {
+  res.json({ items: await cached(`banners:${req.q.placement || 'all'}`, 30_000, () => activeBanners(req.q.placement)) });
+});
+
+// ---------- Ingredients ----------
+publicRouter.get('/ingredients', async (_req, res) => {
+  const items = await cached('ingredients', 30_000, () => query(
+    `SELECT i.id, i.name, i.slug, i.description, i.image_url,
+            (SELECT COUNT(*) FROM product_ingredients pi JOIN products p ON p.id = pi.product_id JOIN categories c ON c.id = p.category_id
+              WHERE pi.ingredient_id = i.id AND ${PUBLIC_WHERE}) AS product_count
+       FROM ingredients i WHERE i.is_visible = 1 ORDER BY i.sort_order, i.name`,
+  ));
+  res.json({ items: items.map((i) => ({ ...i, product_count: Number(i.product_count) })) });
+});
+
+publicRouter.get('/ingredients/:slug', async (req, res) => {
+  const i = await one('SELECT id, name, slug, description, image_url FROM ingredients WHERE slug = ? AND is_visible = 1', [req.params.slug]);
+  if (!i) throw notFound('Ingredient not found.');
+  res.json(i);
+});
+
+// ---------- Blog ----------
+publicRouter.get('/blog', validateQuery(z.object({ page, limit: z.coerce.number().int().min(1).max(24).default(9) })), async (req, res) => {
+  const { page: pg, limit } = req.q;
+  const [rows, count] = await Promise.all([
+    query(`SELECT id, title, slug, excerpt, cover_image_url, author_name, published_at FROM blog_posts
+            WHERE status = 'published' AND published_at <= UTC_TIMESTAMP() ORDER BY published_at DESC LIMIT ? OFFSET ?`, [limit, (pg - 1) * limit]),
+    one("SELECT COUNT(*) AS n FROM blog_posts WHERE status = 'published' AND published_at <= UTC_TIMESTAMP()"),
+  ]);
+  res.json({ items: rows, total: Number(count.n), page: pg, pages: Math.ceil(Number(count.n) / limit) });
+});
+
+publicRouter.get('/blog/:slug', async (req, res) => {
+  const post = await one("SELECT id, title, slug, excerpt, body_html, cover_image_url, author_name, published_at, updated_at FROM blog_posts WHERE slug = ? AND status = 'published' AND published_at <= UTC_TIMESTAMP()", [req.params.slug]);
+  if (!post) throw notFound('Post not found.');
+  const more = await query("SELECT title, slug, excerpt, cover_image_url, published_at FROM blog_posts WHERE status = 'published' AND published_at <= UTC_TIMESTAMP() AND id <> ? ORDER BY published_at DESC LIMIT 3", [post.id]);
+  res.json({ ...post, more });
+});
+
+// ---------- Contact & distributor enquiries ----------
+const enquiryLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 10, standardHeaders: 'draft-7', legacyHeaders: false });
+publicRouter.post('/enquiries', enquiryLimiter, validateBody(z.object({
+  type: z.enum(['contact', 'distributor']),
+  name: z.string().trim().min(2, 'Enter your name').max(150),
+  email,
+  phone: z.string().trim().regex(/^[0-9+\-\s]{0,20}$/, 'Enter a valid phone number').default(''),
+  city: z.string().trim().max(100).default(''),
+  subject: z.string().trim().max(160).default(''),
+  message: z.string().trim().min(5, 'Tell us a little more').max(3000),
+})), async (req, res) => {
+  const b = req.body;
+  await query('INSERT INTO enquiries (type, name, email, phone, city, subject, message) VALUES (?, ?, ?, ?, ?, ?, ?)', [b.type, b.name, b.email, b.phone, b.city, b.subject, b.message]);
+  res.status(201).json({ ok: true, message: b.type === 'distributor' ? 'Thank you — our partnerships team will contact you within 2 business days.' : 'Thank you — we will get back to you within one business day.' });
+});
+
 const listQuery = z.object({
   q: z.string().trim().max(100).optional(),
   category: z.string().trim().max(140).optional(),
@@ -106,9 +181,11 @@ const listQuery = z.object({
   skin_type: csvList(),
   hair_type: csvList(),
   preference: csvList(),
-  flag: z.enum(['featured', 'bestseller', 'new', 'sale']).optional(),
+  flag: z.enum(['featured', 'bestseller', 'new', 'sale', 'combo']).optional(),
+  kind: z.enum(['combo', 'single']).optional(),
+  ingredient: z.string().trim().max(120).optional(),
   in_stock: z.enum(['1', 'true']).optional().transform(Boolean),
-  sort: z.enum(['featured', 'newest', 'price_asc', 'price_desc', 'popular', 'rating']).optional(),
+  sort: z.enum(['featured', 'newest', 'price_asc', 'price_desc', 'popular', 'rating', 'name', 'discount']).optional(),
   page,
   limit: z.coerce.number().int().min(1).max(48).default(12),
 });

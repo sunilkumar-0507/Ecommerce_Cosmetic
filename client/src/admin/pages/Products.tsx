@@ -16,13 +16,13 @@ function StockCell({ p }: { p: AdminProductRow }) {
   return <span className="tabular-nums">{p.stock_quantity}</span>;
 }
 
-export default function Products() {
+export default function Products({ kind }: { kind?: 'combo' } = {}) {
   const [sp, setSp] = useSearchParams();
   const { can } = useAuth();
   const toast = useToast();
   const nav = useNavigate();
-  const q = { q: sp.get('q') || undefined, status: sp.get('status') || undefined, stock: sp.get('stock') || undefined, category_id: sp.get('category_id') || undefined, sort: sp.get('sort') || 'updated', dir: sp.get('dir') || 'desc', page: Number(sp.get('page') || 1) };
-  const { data, loading, error, reload } = useAsync(() => adminApi.products(q), [sp.toString()]);
+  const q = { kind, q: sp.get('q') || undefined, status: sp.get('status') || undefined, stock: sp.get('stock') || undefined, category_id: sp.get('category_id') || undefined, sort: sp.get('sort') || 'updated', dir: sp.get('dir') || 'desc', page: Number(sp.get('page') || 1) };
+  const { data, loading, error, reload } = useAsync(() => adminApi.products(q), [sp.toString(), kind]);
   const cats = useAsync(() => adminApi.categories(), []);
   const [sel, setSel] = useState<number[]>([]);
   const [confirm, setConfirm] = useState<{ kind: 'delete'; p: AdminProductRow } | { kind: 'bulk'; action: string } | null>(null);
@@ -49,8 +49,11 @@ export default function Products() {
 
   return (
     <div>
-      <PageHeader title="Products" crumbs={[{ label: 'Products' }]} subtitle="Published products appear on the storefront immediately — no rebuild needed."
-        actions={can('products.write') && <ButtonLink to="/admin/products/new" size="sm"><Icon name="plus" className="h-4 w-4" />Add product</ButtonLink>} />
+      <PageHeader title={kind === 'combo' ? 'Combos' : 'Products'} crumbs={[{ label: kind === 'combo' ? 'Combos' : 'Products' }]}
+        subtitle={kind === 'combo' ? 'Kits that bundle several products at one price. They appear on the Combos page and in the Combos menu.' : 'Published products appear on the storefront immediately — no rebuild needed.'}
+        actions={can('products.write') && (kind === 'combo'
+          ? <ButtonLink to="/admin/products/new?combo=1" size="sm"><Icon name="plus" className="h-4 w-4" />Add combo</ButtonLink>
+          : <ButtonLink to="/admin/products/new" size="sm"><Icon name="plus" className="h-4 w-4" />Add product</ButtonLink>)} />
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <SearchInput value={q.q || ''} onChange={(v) => set('q', v)} placeholder="Search name, SKU or slug" />
@@ -80,7 +83,7 @@ export default function Products() {
               <Td>
                 <Link to={`/admin/products/${p.id}`} className="flex items-center gap-3">
                   {p.image_url ? <img src={p.image_url} alt="" className="h-11 w-10 rounded-md bg-ivory-deep object-cover" /> : <span className="h-11 w-10 rounded-md bg-ivory-deep" />}
-                  <span className="min-w-0"><span className="block truncate font-semibold text-forest hover:underline">{p.name}</span><span className="text-xs text-mist">{p.sku}{p.has_variants ? ' · sizes' : ''}{p.is_featured ? ' · featured' : ''}</span></span>
+                  <span className="min-w-0"><span className="block truncate font-semibold text-forest hover:underline">{p.name}</span><span className="text-xs text-mist">{p.sku}{p.has_variants ? ' · sizes' : ''}{p.is_combo ? ` · combo of ${p.combo_item_count}` : ''}{p.is_featured ? ' · featured' : ''}{p.badge ? ` · ${p.badge}` : ''} · {p.units_sold} sold</span></span>
                 </Link>
               </Td>
               <Td><StatusBadge status={p.status} /></Td>

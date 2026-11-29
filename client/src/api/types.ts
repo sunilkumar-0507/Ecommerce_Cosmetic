@@ -11,17 +11,22 @@ export type StockStatus = 'in_stock' | 'low_stock' | 'out_of_stock';
 
 export interface Product {
   id: number; name: string; slug: string; sku: string; short_description: string; care_category: Care;
+  tagline: string | null; badge: string | null; is_combo: boolean;
   category: { id: number; name: string; slug: string };
   price: number; compare_at: number | null; discount_percent: number | null; price_from: boolean;
   in_stock: boolean; stock_status: StockStatus; max_qty: number; size_label: string | null;
   image: Img | null; images: Img[]; has_variants: boolean; variants: Variant[];
   attributes: Record<AttrType, AttrValue[]>;
-  flags: { featured: boolean; bestseller: boolean; new_arrival: boolean };
+  flags: { featured: boolean; bestseller: boolean; new_arrival: boolean; combo?: boolean };
   rating_avg: number | null; rating_count: number; routine_step: string | null; routine_time: 'am' | 'pm' | 'both' | null;
 }
 
 export interface ProductDetail extends Product {
   description_html: string; ingredients: string | null; usage_instructions: string | null;
+  key_benefits: string[]; suitable_for: string | null; faqs: { q: string; a: string }[];
+  combo_items: { id: number; name: string; slug: string; short_description: string; quantity: number; image_url: string | null }[];
+  key_ingredients: { name: string; slug: string; description: string | null; image_url: string | null }[];
+  in_combos: Product[];
   seo: { title: string | null; description: string | null; canonical_url: string | null; og_image_url: string | null };
   related: Product[]; updated_at: string;
 }
@@ -42,7 +47,7 @@ export interface Review {
 
 export interface ShippingMethod { code: string; label: string; description: string; fee_paise: number; free_over_paise: number | null }
 export interface PublicSettings {
-  store: { name: string; tagline: string; email: string; phone: string; address: string; currency: 'INR'; support_hours: string };
+  store: { name: string; tagline: string; email: string; phone: string; address: string; currency: 'INR'; support_hours: string; whatsapp?: string };
   shipping: { methods: ShippingMethod[]; delivery_note: string };
   payments: { methods: { code: 'cod' | 'dev_simulated'; label: string; max_order_paise?: number | null }[] };
   tax: { enabled: boolean; label: string; rate_percent: number; inclusive: boolean };
@@ -57,13 +62,26 @@ export interface StoreData {
   announcement: { enabled: boolean; messages: { text: string; href: string }[] };
   footer: { blurb: string; columns: { title: string; links: Link[] }[]; socials: { network: string; href: string }[]; legal: string } | null;
   newsletter: { title: string; body: string } | null;
+  trust: { items: { title: string; body: string; icon: string }[] } | null;
+  disclaimer: { title: string; items: string[] } | null;
+  nav: { ingredients: { name: string; slug: string }[]; combos: { name: string; slug: string }[] };
 }
 
+export interface Banner {
+  id: number; placement: 'home_hero' | 'home_mid' | 'offers'; eyebrow: string; title: string; subtitle: string; cta_label: string; href: string;
+  image_url: string; mobile_image_url: string; theme: 'light' | 'dark';
+}
+export interface Ingredient { id: number; name: string; slug: string; description: string | null; image_url: string | null; product_count?: number }
+export interface BlogCard { id?: number; title: string; slug: string; excerpt: string; cover_image_url: string; author_name?: string; published_at: string }
+export interface BlogPost extends BlogCard { body_html: string; updated_at: string; more: BlogCard[] }
+
 export interface HomeData {
+  banners: { hero: Banner[]; mid: Banner[] };
+  pledges: { eyebrow: string; title: string; items: { title: string; body: string; icon: string }[]; badges: { title: string; body: string }[] } | null;
   hero: { eyebrow: string; title: string; subtitle: string; image_url: string; image_alt: string; cta_label: string; cta_href: string; secondary_cta_label: string; secondary_cta_href: string } | null;
   promo_banners: { eyebrow: string; title: string; body: string; image_url: string; image_alt: string; cta_label: string; cta_href: string; tone: 'sage' | 'clay' | 'ivory' | 'forest' }[];
   featured_categories: { title?: string; subtitle?: string; items: { id: number; name: string; slug: string; description: string | null; image_url: string | null }[] };
-  collections: { title: string; subtitle: string; href: string; products: Product[] }[];
+  collections: { title: string; subtitle: string; href: string; products: Product[]; style?: 'rail' | 'grid' }[];
   routine_promo: { eyebrow: string; title: string; body: string; cta_label: string; image_url: string; image_alt: string } | null;
   finder_promo: { eyebrow: string; title: string; body: string; cta_label: string } | null;
   benefits: { title: string; items: { title: string; body: string; icon: string }[] } | null;

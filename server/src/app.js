@@ -15,6 +15,7 @@ import { productsRouter } from './routes/admin/products.js';
 import { catalogAdminRouter } from './routes/admin/catalog.js';
 import { ordersAdminRouter } from './routes/admin/orders.js';
 import { storeAdminRouter } from './routes/admin/store.js';
+import { merchAdminRouter } from './routes/admin/merch.js';
 import { seoRouter, spaHandler } from './routes/seo.js';
 import { UPLOAD_DIR } from './lib/storage.js';
 import { getSettings } from './services/settings.js';
@@ -68,7 +69,7 @@ export function createApp() {
 
   const admin = Router();
   admin.use(requireStaff, invalidateOnWrite);
-  admin.use(productsRouter, catalogAdminRouter, ordersAdminRouter, storeAdminRouter);
+  admin.use(productsRouter, catalogAdminRouter, ordersAdminRouter, storeAdminRouter, merchAdminRouter);
   api.use('/admin', admin);
 
   api.use(notFoundHandler);

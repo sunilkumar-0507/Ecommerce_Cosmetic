@@ -28,6 +28,31 @@ npm run dev                         # API on :4000, storefront on http://localho
 
 **Production:** run `npm run build`, then start the server with `NODE_ENV=production npm start`. Express serves `client/dist` and writes page-specific `<title>`, description, canonical, Open Graph and Product JSON-LD tags into the HTML for `/products/:slug` and `/collections/:slug`. Crawlers and link previews therefore get correct metadata without running JavaScript. Set `ENABLE_DEV_PAYMENTS=false` in production.
 
+## Storefront & demo data
+
+The storefront follows a marketplace-style beauty layout: black announcement strip, header with search / wishlist / cart / account menu, a centred menu (Home · Combos · Offers · Ingredient · New Launches · All Products · Blog), a homepage banner slider, pink product rails, brand story, pledges, FAQs and a floating WhatsApp button.
+
+| Page | URL |
+|---|---|
+| All products (with All / Combos / Offers chips and sorting) | `/all-products` |
+| Combos, Offers, New launches, Best sellers | `/combos`, `/offers`, `/new-launches`, `/best-sellers` |
+| Ingredients and products per ingredient | `/ingredients`, `/ingredients/:slug` |
+| Blog | `/blog`, `/blog/:slug` |
+| Wishlist (saved in the browser) | `/wishlist` |
+| Contact us, Become a distributor, Made safe | `/contact-us`, `/distributor`, `/made-safe` |
+
+**Admin additions:** Sales report (date ranges, net sales, AOV, top products, combos vs singles, category / payment / state breakdowns, CSV export), Combos (a combo is a product that lists the products it contains), Offer banners (homepage slider, mid banners, Offers page; scheduling and preview), Ingredients, Blog and Enquiries. The product form also has a tagline, badge, key benefits, "suitable for", FAQs and key ingredients.
+
+**Demo data for presentations:**
+
+```bash
+npm run db:demo                     # migrations + base seed + demo data
+npm run db:seed:demo                # demo data only (after db:setup)
+npm run db:seed:demo -- --clear     # remove demo customers, orders, reviews and enquiries before going live
+```
+
+The demo script adds combos, offer prices, ingredients, banners, blog posts and homepage content, plus about 36 customers, 180 orders over the last 90 days and their reviews. Every demo person uses the reserved `@demo.example` domain so `--clear` can find them. Demo orders do not change stock. Set a WhatsApp number in **Admin → Settings** to show the chat button.
+
 ## Testing
 
 ```bash

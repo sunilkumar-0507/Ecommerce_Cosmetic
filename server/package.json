@@ -9,7 +9,8 @@
     "start": "node --env-file-if-exists=.env src/index.js",
     "db:migrate": "node --env-file-if-exists=.env src/db/migrate.js",
     "db:seed": "node --env-file-if-exists=.env src/db/seed.js",
-    "test": "vitest run"
+    "test": "vitest run",
+    "db:seed:demo": "node --env-file-if-exists=.env src/db/seed-demo.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

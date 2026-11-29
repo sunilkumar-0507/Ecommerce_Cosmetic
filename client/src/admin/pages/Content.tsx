@@ -23,22 +23,30 @@ const BLOCK_INFO: Record<string, { label: string; help: string }> = {
   faqs: { label: 'FAQs', help: 'Homepage FAQ accordion (also published as FAQ structured data).' },
   newsletter: { label: 'Newsletter', help: 'Newsletter signup copy.' },
   footer: { label: 'Footer', help: 'Footer blurb, link columns, social links and legal line.' },
+  pledges: { label: 'Our pledges', help: 'The “Our pledges” cards and the Cruelty-free / Clean badges on the homepage.' },
+  disclaimer: { label: 'Product disclaimer', help: 'Safety disclaimer shown at the bottom of every product page.' },
 };
+/** Blocks from the earlier homepage design that the current storefront no longer shows. */
+const UNUSED = new Set(['hero', 'promo_banners', 'featured_categories', 'routine_promo', 'finder_promo', 'benefits']);
 
 /** Select options for known enum fields (must match server schemas). */
 const ENUMS: Record<string, string[]> = {
   tone: ['sage', 'clay', 'ivory', 'forest'],
-  icon: ['leaf', 'drop', 'shield', 'sparkle', 'recycle', 'flask', 'truck', 'return', 'lock', 'chat'],
+  icon: ['leaf', 'drop', 'shield', 'sparkle', 'recycle', 'flask', 'truck', 'return', 'lock', 'chat', 'cash'],
+  style: ['rail', 'grid'],
   network: ['instagram', 'youtube', 'facebook', 'x', 'pinterest', 'linkedin'],
   type: ['flag', 'category'],
 };
-const FLAG_VALUES = ['bestseller', 'new', 'featured', 'sale'];
+const FLAG_VALUES = ['bestseller', 'new', 'featured', 'sale', 'combo'];
 
 /** Templates for new array items, by array key. */
 const TEMPLATES: Record<string, unknown> = {
   messages: { text: '', href: '' },
   items_promo_banners: { eyebrow: '', title: '', body: '', image_url: '', image_alt: '', cta_label: '', cta_href: '', tone: 'sage', enabled: true },
-  items_home_collections: { title: '', subtitle: '', rule: { type: 'flag', value: 'bestseller' }, limit: 4, enabled: true },
+  items_home_collections: { title: '', subtitle: '', rule: { type: 'flag', value: 'bestseller' }, limit: 10, style: 'rail', enabled: true },
+  items_pledges: { title: '', body: '', icon: 'shield' },
+  items_disclaimer: '',
+  badges: { title: '', body: '' },
   items_benefits: { title: '', body: '', icon: 'leaf' },
   items_trust: { title: '', body: '', icon: 'truck' },
   items_faqs: { q: '', a: '' },
@@ -133,7 +141,7 @@ export default function Content() {
   const toast = useToast();
   const { data, loading, error, reload } = useAsync(() => adminApi.content(), []);
   const cats = useAsync(() => adminApi.categories(), []);
-  const [active, setActive] = useState('hero');
+  const [active, setActive] = useState('announcement');
   const [draft, setDraft] = useState<Json | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -156,7 +164,7 @@ export default function Content() {
     <div>
       <PageHeader title="Content" crumbs={[{ label: 'Content' }]} subtitle="Homepage and site-wide content. Changes go live without a code change or redeploy." />
       <div className="grid gap-6 lg:grid-cols-[220px_1fr]">
-        <nav aria-label="Content blocks"><ul className="space-y-1">{data.keys.map((k) => <li key={k}><button onClick={() => { if (!dirty || confirm('Discard unsaved changes?')) setActive(k); }} className={cx('w-full rounded-xl px-3 py-2 text-left text-sm', k === active ? 'bg-forest text-ivory' : 'text-forest hover:bg-white')}>{BLOCK_INFO[k]?.label || titleCase(k)}</button></li>)}</ul></nav>
+        <nav aria-label="Content blocks"><ul className="space-y-1">{data.keys.filter((k) => !UNUSED.has(k)).map((k) => <li key={k}><button onClick={() => { if (!dirty || confirm('Discard unsaved changes?')) setActive(k); }} className={cx('w-full rounded-xl px-3 py-2 text-left text-sm', k === active ? 'bg-forest text-ivory' : 'text-forest hover:bg-white')}>{BLOCK_INFO[k]?.label || titleCase(k)}</button></li>)}</ul></nav>
         <div className="space-y-6">
           <Card title={BLOCK_INFO[active]?.label || titleCase(active)} actions={<div className="flex items-center gap-3">{savedAt && !dirty && <span className="text-xs text-mist">Saved {dateTime(savedAt)}</span>}<Button size="sm" loading={saving} disabled={!dirty} onClick={save}>Save</Button></div>}>
             <p className="mb-5 text-sm text-mist">{BLOCK_INFO[active]?.help}</p>

@@ -35,12 +35,18 @@ describe('product form validation', () => {
     regular_price: '999', sale_price: '', sale_starts_at: '', sale_ends_at: '', stock_quantity: '5', low_stock_threshold: '', size_label: '',
     status: 'draft' as const, is_featured: false, is_bestseller: false, is_new_arrival: false, ingredients: '', usage_instructions: '', routine_step: '', routine_time: '',
     images: [], variants: [], attribute_option_ids: [], related: [], seo_title: '', seo_description: '', canonical_url: '', og_image_url: '',
+    tagline: '', badge: '', is_combo: false, combo_items: [], ingredient_ids: [], key_benefits: '', suitable_for: '', faqs: [],
   };
   it('passes a valid draft', () => { expect(validateProduct(base)).toEqual({}); });
   it('requires an image to publish and a sale below the price', () => {
     const e = validateProduct({ ...base, status: 'published', sale_price: '1200' });
     expect(e.images).toBeTruthy();
     expect(e.sale_price).toBeTruthy();
+  });
+  it('requires at least two products in a published combo and complete FAQs', () => {
+    const e = validateProduct({ ...base, status: 'published', images: [{ url: '/a.png', alt: '' }], is_combo: true, combo_items: [{ id: 2, name: 'A', quantity: 1, price: 100 }], faqs: [{ q: 'Q?', a: '' }] });
+    expect(e.combo_items).toBeTruthy();
+    expect(e['faqs.0']).toBeTruthy();
   });
   it('flags duplicate variant SKUs and bad slugs', () => {
     const e = validateProduct({ ...base, slug: 'Bad Slug', variants: [

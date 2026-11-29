@@ -35,6 +35,14 @@ export const productSchema = z.object({
   slug: z.string().trim().toLowerCase().max(180).regex(SLUG_RE, 'Use lowercase letters, numbers and dashes').optional().or(z.literal('')),
   sku,
   short_description: z.string().trim().max(300).default(''),
+  tagline: optText(160),
+  badge: optText(30),
+  is_combo: z.boolean().default(false),
+  combo_items: z.array(z.object({ product_id: z.number().int().positive(), quantity: z.coerce.number().int().min(1).max(20).default(1) })).max(12).default([]),
+  ingredient_ids: z.array(z.number().int().positive()).max(20).default([]),
+  key_benefits: optText(3000),
+  suitable_for: optText(1000),
+  faqs: z.array(z.object({ q: z.string().trim().min(1).max(200), a: z.string().trim().min(1).max(1200) })).max(15).default([]),
   description_html: z.string().max(50_000).default(''),
   category_id: z.coerce.number().int().positive('Choose a category'),
   care_category: z.enum(['skincare', 'haircare', 'bodycare']),
@@ -65,6 +73,7 @@ export const productSchema = z.object({
   if (p.sale_price != null && p.sale_price >= p.regular_price) ctx.addIssue({ path: ['sale_price'], code: 'custom', message: 'Sale price must be lower than the regular price' });
   if (p.sale_starts_at && p.sale_ends_at && p.sale_ends_at <= p.sale_starts_at) ctx.addIssue({ path: ['sale_ends_at'], code: 'custom', message: 'Sale end must be after the start' });
   if (p.status === 'published' && !p.images.length) ctx.addIssue({ path: ['images'], code: 'custom', message: 'Add at least one image before publishing' });
+  if (p.is_combo && p.status === 'published' && p.combo_items.length < 2) ctx.addIssue({ path: ['combo_items'], code: 'custom', message: 'A combo needs at least two products' });
   if (p.routine_time && !p.routine_step) ctx.addIssue({ path: ['routine_time'], code: 'custom', message: 'Set a routine step first' });
   const skus = new Set([p.sku]);
   p.variants.forEach((v, i) => {
@@ -78,6 +87,7 @@ export const productSchema = z.object({
 const listQuery = z.object({
   q: z.string().trim().max(100).optional(),
   status: z.enum(['draft', 'published', 'archived']).optional(),
+  kind: z.enum(['combo', 'single']).optional(),
   category_id: z.coerce.number().int().positive().optional(),
   stock: z.enum(['low', 'out']).optional(),
   sort: z.enum(['updated', 'name', 'price', 'stock', 'created']).default('updated'),
@@ -93,6 +103,7 @@ productsRouter.get('/products', requirePermission('products.read'), validateQuer
   const params = [];
   if (f.q) { where.push('(p.name LIKE ? OR p.sku LIKE ? OR p.slug LIKE ?)'); const l = `%${f.q.replace(/[\\%_]/g, '\\$&')}%`; params.push(l, l, l); }
   if (f.status) { where.push('p.status = ?'); params.push(f.status); }
+  if (f.kind) where.push(f.kind === 'combo' ? 'p.is_combo = 1' : 'p.is_combo = 0');
   if (f.category_id) { where.push('p.category_id = ?'); params.push(f.category_id); }
   if (f.stock === 'out') where.push('p.stock_quantity <= 0');
   if (f.stock === 'low') { where.push('p.stock_quantity > 0 AND p.stock_quantity <= COALESCE(p.low_stock_threshold, ?)'); params.push(settings.inventory.low_stock_default); }
@@ -102,7 +113,8 @@ productsRouter.get('/products', requirePermission('products.read'), validateQuer
   const [rows, count] = await Promise.all([
     query(
       `SELECT p.id, p.name, p.slug, p.sku, p.status, p.regular_price_paise, p.sale_price_paise, p.sale_starts_at, p.sale_ends_at,
-              p.stock_quantity, p.low_stock_threshold, p.has_variants, p.is_featured, p.is_bestseller, p.is_new_arrival,
+              p.stock_quantity, p.low_stock_threshold, p.has_variants, p.is_featured, p.is_bestseller, p.is_new_arrival, p.is_combo, p.badge, p.units_sold,
+              (SELECT COUNT(*) FROM combo_items ci WHERE ci.combo_id = p.id) AS combo_item_count,
               p.updated_at, p.created_at, c.name AS category_name,
               (SELECT url FROM product_images pi WHERE pi.product_id = p.id ORDER BY sort_order, id LIMIT 1) AS image_url
          FROM products p JOIN categories c ON c.id = p.category_id WHERE ${w} ORDER BY ${col} ${dir}, p.id DESC LIMIT ? OFFSET ?`,
@@ -136,15 +148,18 @@ productsRouter.get('/products/:id', requirePermission('products.read'), async (r
   const id = intParam.parse(req.params.id);
   const p = await one('SELECT p.*, c.name AS category_name, c.slug AS category_slug FROM products p JOIN categories c ON c.id = p.category_id WHERE p.id = ?', [id]);
   if (!p) throw notFound('Product not found.');
-  const [images, variants, attrs, related, creator, updater] = await Promise.all([
+  const [images, variants, attrs, related, creator, updater, comboItems, ings] = await Promise.all([
     query('SELECT id, url, alt_text AS alt, sort_order FROM product_images WHERE product_id = ? ORDER BY sort_order, id', [id]),
     query('SELECT * FROM product_variants WHERE product_id = ? ORDER BY sort_order, id', [id]),
     query('SELECT option_id FROM product_attributes WHERE product_id = ?', [id]),
     query('SELECT rp.related_product_id AS id, p.name, p.slug FROM related_products rp JOIN products p ON p.id = rp.related_product_id WHERE rp.product_id = ? ORDER BY rp.sort_order', [id]),
     p.created_by ? one("SELECT CONCAT(first_name, ' ', last_name) AS name FROM users WHERE id = ?", [p.created_by]) : null,
     p.updated_by ? one("SELECT CONCAT(first_name, ' ', last_name) AS name FROM users WHERE id = ?", [p.updated_by]) : null,
+    query('SELECT ci.product_id, ci.quantity, p.name, p.regular_price_paise, p.sale_price_paise FROM combo_items ci JOIN products p ON p.id = ci.product_id WHERE ci.combo_id = ? ORDER BY ci.sort_order', [id]),
+    query('SELECT ingredient_id FROM product_ingredients WHERE product_id = ? ORDER BY sort_order', [id]),
   ]);
-  res.json({ ...p, images, variants, attribute_option_ids: attrs.map((a) => a.option_id), related, created_by_name: creator?.name, updated_by_name: updater?.name });
+  const faqs = typeof p.faqs === 'string' ? JSON.parse(p.faqs) : p.faqs;
+  res.json({ ...p, faqs: faqs || [], images, variants, attribute_option_ids: attrs.map((a) => a.option_id), related, combo_items: comboItems, ingredient_ids: ings.map((i) => i.ingredient_id), created_by_name: creator?.name, updated_by_name: updater?.name });
 });
 
 async function assertUnique(tx, p, productId) {
@@ -171,6 +186,16 @@ async function saveChildren(tx, productId, p) {
   for (const [i, img] of p.images.entries()) await tx.q('INSERT INTO product_images (product_id, url, alt_text, sort_order) VALUES (?, ?, ?, ?)', [productId, img.url, img.alt || p.name, i]);
   await tx.q('DELETE FROM product_attributes WHERE product_id = ?', [productId]);
   for (const oid of new Set(p.attribute_option_ids)) await tx.q('INSERT INTO product_attributes (product_id, option_id) VALUES (?, ?)', [productId, oid]);
+  await tx.q('DELETE FROM combo_items WHERE combo_id = ?', [productId]);
+  if (p.is_combo) {
+    for (const [i, it] of p.combo_items.filter((c) => c.product_id !== productId).entries()) {
+      await tx.q('INSERT IGNORE INTO combo_items (combo_id, product_id, quantity, sort_order) SELECT ?, id, ?, ? FROM products WHERE id = ? AND is_combo = 0', [productId, it.quantity, i, it.product_id]);
+    }
+  }
+  await tx.q('DELETE FROM product_ingredients WHERE product_id = ?', [productId]);
+  for (const [i, iid] of [...new Set(p.ingredient_ids)].entries()) {
+    await tx.q('INSERT IGNORE INTO product_ingredients (product_id, ingredient_id, sort_order) SELECT ?, id, ? FROM ingredients WHERE id = ?', [productId, i, iid]);
+  }
   await tx.q('DELETE FROM related_products WHERE product_id = ?', [productId]);
   for (const [i, rid] of [...new Set(p.related_product_ids)].filter((r) => r !== productId).entries()) {
     await tx.q('INSERT IGNORE INTO related_products (product_id, related_product_id, sort_order) SELECT ?, id, ? FROM products WHERE id = ?', [productId, i, rid]);
@@ -221,6 +246,8 @@ async function saveVariants(tx, req, productId, variants, isCreate) {
 function productColumns(p, has) {
   return {
     category_id: p.category_id, name: p.name, slug: p.slug, sku: p.sku, short_description: p.short_description,
+    tagline: p.tagline, badge: p.badge ? p.badge.toUpperCase() : null, is_combo: p.is_combo ? 1 : 0,
+    key_benefits: p.key_benefits, suitable_for: p.suitable_for, faqs: JSON.stringify(p.faqs || []),
     description_html: sanitizeRichText(p.description_html), care_category: p.care_category,
     regular_price_paise: p.regular_price, sale_price_paise: p.sale_price, sale_starts_at: p.sale_starts_at, sale_ends_at: p.sale_ends_at,
     low_stock_threshold: p.low_stock_threshold, has_variants: has ? 1 : 0, size_label: p.size_label, status: p.status,
@@ -289,13 +316,15 @@ productsRouter.post('/products/:id/duplicate', requirePermission('products.write
     for (let i = 2; await tx.one('SELECT id FROM products WHERE sku = ? UNION SELECT id FROM product_variants WHERE sku = ?', [sku, sku]); i++) sku = `${p.sku}-COPY${i}`.slice(0, 64);
     const { id: _id, created_at, updated_at, published_at, units_sold, rating_avg, rating_count, ...rest } = p;
     void _id; void created_at; void updated_at; void published_at; void units_sold; void rating_avg; void rating_count;
-    const cols = { ...rest, name: `${p.name} (Copy)`.slice(0, 160), slug, sku, status: 'draft', stock_quantity: 0, created_by: req.user.id, updated_by: req.user.id, canonical_url: null };
+    const cols = { ...rest, faqs: rest.faqs == null ? null : JSON.stringify(rest.faqs), name: `${p.name} (Copy)`.slice(0, 160), slug, sku, status: 'draft', stock_quantity: 0, created_by: req.user.id, updated_by: req.user.id, canonical_url: null };
     const keys = Object.keys(cols);
     const r = await tx.q(`INSERT INTO products (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`, Object.values(cols));
     const nid = r.insertId;
     await tx.q('INSERT INTO product_images (product_id, url, alt_text, sort_order) SELECT ?, url, alt_text, sort_order FROM product_images WHERE product_id = ?', [nid, id]);
     await tx.q('INSERT INTO product_attributes (product_id, option_id) SELECT ?, option_id FROM product_attributes WHERE product_id = ?', [nid, id]);
     await tx.q('INSERT INTO related_products (product_id, related_product_id, sort_order) SELECT ?, related_product_id, sort_order FROM related_products WHERE product_id = ?', [nid, id]);
+    await tx.q('INSERT INTO combo_items (combo_id, product_id, quantity, sort_order) SELECT ?, product_id, quantity, sort_order FROM combo_items WHERE combo_id = ?', [nid, id]);
+    await tx.q('INSERT INTO product_ingredients (product_id, ingredient_id, sort_order) SELECT ?, ingredient_id, sort_order FROM product_ingredients WHERE product_id = ?', [nid, id]);
     const vs = await tx.q('SELECT * FROM product_variants WHERE product_id = ? ORDER BY sort_order', [id]);
     for (const v of vs) {
       let vsku = `${v.sku}-COPY`.slice(0, 60);

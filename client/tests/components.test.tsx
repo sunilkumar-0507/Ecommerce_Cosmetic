@@ -10,7 +10,7 @@ vi.mock('../src/context/CartContext', () => ({ useCart: () => ({ add }) }));
 const { ProductCard } = await import('../src/components/product/ProductCard');
 
 const product = (o: Partial<Product> = {}): Product => ({
-  id: 1, name: 'Rainleaf Hydration Serum', slug: 'rainleaf-hydration-serum', sku: 'QV-RHS', short_description: 'A watery serum.', care_category: 'skincare',
+  id: 1, name: 'Rainleaf Hydration Serum', slug: 'rainleaf-hydration-serum', sku: 'QV-RHS', short_description: 'A watery serum.', care_category: 'skincare', tagline: 'Hydration in every drop.', badge: null, is_combo: false,
   category: { id: 3, name: 'Serums', slug: 'serums' }, price: 74900, compare_at: null, discount_percent: null, price_from: false, in_stock: true,
   stock_status: 'in_stock', max_qty: 10, size_label: '30 ml', image: { url: '/a.svg', alt: 'Serum bottle' }, images: [{ url: '/a.svg', alt: 'Serum bottle' }],
   has_variants: false, variants: [], attributes: { skin_type: [], hair_type: [], benefit: [], preference: [] },
@@ -21,18 +21,19 @@ const renderCard = (p: Product) => render(<MemoryRouter><ProductCard product={p}
 describe('ProductCard', () => {
   it('renders data from the API and links to the dynamic product route', () => {
     renderCard(product());
-    expect(screen.getByRole('heading', { name: 'Rainleaf Hydration Serum' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Rainleaf Hydration Serum – 30 ml' })).toBeInTheDocument();
+    expect(screen.getByText('Hydration in every drop.')).toBeInTheDocument();
     expect(screen.getByText('₹749')).toBeInTheDocument();
-    expect(screen.getByText('Bestseller')).toBeInTheDocument();
+    expect(screen.getByText('BEST SELLER')).toBeInTheDocument();
     expect(screen.getAllByRole('link')[0]).toHaveAttribute('href', '/products/rainleaf-hydration-serum');
   });
 
   it('shows sale pricing computed from compare-at and quick-adds simple products', async () => {
     renderCard(product({ price: 49900, compare_at: 59900, discount_percent: 17 }));
     expect(screen.getByText('₹599')).toBeInTheDocument();
-    // Discount appears once (as the badge), not duplicated in the price line.
+    // Discount appears once, next to the struck-through MRP.
     expect(screen.getAllByText('17% off')).toHaveLength(1);
-    await userEvent.click(screen.getByRole('button', { name: /add rainleaf/i }));
+    await userEvent.click(screen.getByRole('button', { name: /add rainleaf.*to cart/i }));
     expect(add).toHaveBeenCalledWith(1, 1, null);
   });
 
